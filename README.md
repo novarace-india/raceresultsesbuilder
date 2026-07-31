@@ -118,10 +118,6 @@ and which downstream checks/columns apply:
   Pace/Speed columns are disabled/hidden for Fitness contests — only the
   missing-split check still applies.
 
-### Step 8: Timing Point Mapping
-1. Link splits to timing points
-2. Review recce sheet for field teams
-
 ## File Structure
 
 ```
@@ -143,6 +139,7 @@ RR14_EventPack.zip
 │   └── Templates_Top5_Gender.lvs
 ├── 01-PreRace/
 │   ├── List_01_Participant_Statistics.lvs
+│   ├── List_01_[Contest]_AgeGroup_Statistics.lvs  # per-bracket counts by RR14 AgeGroup ID
 │   ├── List_02_Data_Quality_Check.lvs
 │   └── List_03_Master_Startlist.lvs
 ├── 02-Results/
@@ -160,7 +157,7 @@ RR14_EventPack.zip
 ├── 04-Podium/
 │   ├── List_11_Overall_Podium.lvs
 │   ├── List_12_AgeGroup_Podium.lvs
-│   └── List_12_[Contest]_AgeGroup_Podium_[Group].lvs
+│   └── List_12_[Contest]_AgeGroup_Podium.lvs   # all categories of one contest, one printable list
 ├── 05-Investigation/
 │   └── List_Inv_[Contest]_SplitInvestigation.lvs
 ├── 06-Exceptions/

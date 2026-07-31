@@ -279,33 +279,6 @@ ul.tight li{margin-bottom:3px}
 .tp-gps-display a{color:var(--lime);font-weight:700;text-decoration:none}
 .tp-gps-display a:hover{text-decoration:underline}
 
-/* ---------- Timing Point Mapping (mobile-first) ---------- */
-.tpm-card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;
-  padding:16px;margin-bottom:14px}
-.tpm-head{display:flex;gap:10px;align-items:flex-start;margin-bottom:8px}
-.tpm-idx{font-family:var(--mono);font-size:12px;font-weight:800;color:var(--lime);
-  background:rgba(199,204,0,.14);border-radius:6px;padding:5px 9px;flex-shrink:0;margin-top:2px}
-.tpm-name{font-size:15px;font-weight:700}
-.tpm-desc{font-size:12px;color:var(--dim);font-weight:400;margin-top:3px;line-height:1.5}
-.tpm-gps-row{margin-bottom:12px;font-size:13px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.tpm-gps-link{color:var(--lime);font-weight:700;text-decoration:none}
-.tpm-gps-link:hover{text-decoration:underline}
-.tpm-gps-missing{color:var(--dim)}
-.tpm-contest{border-bottom:1px solid var(--line);padding:4px 0}
-.tpm-contest:last-child{border-bottom:none}
-.tpm-contest.empty{display:flex;justify-content:space-between;align-items:center;
-  color:var(--dim);font-size:13px;padding:10px 0}
-.tpm-contest-head{display:flex;justify-content:space-between;align-items:center;width:100%;
-  background:none;border:none;color:var(--text);font-size:13px;font-weight:700;padding:9px 0;
-  min-height:40px;text-align:left}
-.tpm-badge{font-size:11px;font-weight:700;color:var(--dim);background:rgba(255,255,255,.06);
-  border-radius:20px;padding:4px 11px;white-space:nowrap}
-.tpm-badge.on{color:var(--lime);background:rgba(199,204,0,.15)}
-.tpm-chips{display:flex;gap:8px;flex-wrap:wrap;padding:2px 0 10px}
-.tpm-chip{background:var(--ink);border:1px solid var(--line);color:var(--dim);
-  border-radius:20px;padding:9px 15px;font-size:13px;font-weight:600;min-height:40px}
-.tpm-chip.on{background:rgba(199,204,0,.16);border-color:var(--lime);color:var(--lime)}
-
 @media (max-width:900px){
   .rail{display:none}.bar{left:0}.main{padding:20px 16px 120px}
   .mnav{display:block}
@@ -330,8 +303,7 @@ ul.tight li{margin-bottom:3px}
     <div class="rail-section-label">Race Results</div>
     <div class="stage" data-step="6">Timing Points</div>
     <div class="stage" data-step="7">Splits &amp; output lists</div>
-    <div class="stage" data-step="8">Timing Point Mapping</div>
-    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.3</b></div>
+    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.5</b></div>
   </nav>
 
   <main class="main">
@@ -535,7 +507,10 @@ ul.tight li{margin-bottom:3px}
         <p style="color:var(--dim);font-size:12px;margin-bottom:10px">Age groups drive RR14's
           <code>AGEGROUP1</code> / <code>AgeGroupRank1</code> fields — used by the age-category
           leaderboards, podiums &amp; statistics below. Birth-date ranges are calculated as of the
-          <b>Event date</b> (Step 1) — currently <span id="agrpRefDate" class="mono">—</span>.</p>
+          <b>Event date</b> (Step 1) — currently <span id="agrpRefDate" class="mono">—</span>.
+          The <b>RR14 ID</b> is the numeric age-group ID from your RR14 file (Age Groups →
+          open the bracket — shown as <code>[AgeGroup1.ID]</code>); it lets the PreRace statistics
+          count by ID. Leave blank to fall back to name matching.</p>
         <label class="list-item" style="margin-bottom:14px;cursor:pointer">
           <input type="checkbox" id="agrpShared" checked>
           <div class="list-info"><span class="list-name">Use the same Age Groups for all categories</span>
@@ -544,7 +519,7 @@ ul.tight li{margin-bottom:3px}
         <div id="agrpIssues"></div>
         <div class="tblwrap" style="max-height:280px">
           <table id="agrpTable">
-            <thead><tr><th>Name</th><th>Min Age</th><th>Max Age</th><th>Born between</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Min Age</th><th>Max Age</th><th>RR14 ID</th><th>Born between</th><th></th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -654,7 +629,7 @@ ul.tight li{margin-bottom:3px}
                 <span class="list-desc">Top <input type="number" id="pkDepth" value="3" min="1" onclick="event.stopPropagation()" style="width:50px;display:inline;padding:3px 6px;vertical-align:middle"> M &amp; F for the awards ceremony</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pk12" checked>
-              <div class="list-info"><span class="list-num">12 · PODIUM</span><span class="list-name">Age Group Podiums</span><span class="list-desc">Deep awards breakdown by AG — overall winners excluded to avoid double-dipping. Also generates one standalone sheet per age group for any contest with Age Groups configured.</span></div>
+              <div class="list-info"><span class="list-num">12 · PODIUM</span><span class="list-name">Age Group Podiums</span><span class="list-desc">Deep awards breakdown by AG — overall winners excluded to avoid double-dipping. For any contest with Age Groups configured, all its categories are emitted in ONE printable list (a page break before each age group).</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pk13" checked>
               <div class="list-info"><span class="list-num">13 · RESULTS</span><span class="list-name">Final Full Results</span><span class="list-desc">Official classification — Overall/Gender/AG ranks, all splits, final time, pace <span class="list-tag">per contest</span></span></div>
@@ -709,11 +684,11 @@ ul.tight li{margin-bottom:3px}
       <div class="card" id="apiSyncCard">
         <h3>Direct sync to RR14</h3>
         <p style="color:var(--dim);font-size:12px;margin-bottom:16px">Push participants directly into your RR14 event without downloading &amp; importing Excel. Participants are matched by Bib number — existing records are updated, new ones are created.<br>
-        In RR14: <b>System → Custom API → New</b>, set path to <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px">part/savefields</code>, enable it, then copy the full URL here.</p>
+        In RR14: <b>System → Custom API → New</b>, set path to <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px">part/savefields</code>, enable it, then copy the API base URL here (the app appends <code style="background:rgba(255,255,255,.07);padding:1px 5px;border-radius:4px">/part/savefields</code> automatically).</p>
         <div class="row" style="align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:4px">
           <div style="flex:1;min-width:280px">
-            <label class="f">API Endpoint URL</label>
-            <input type="url" id="apiUrl" style="width:100%;max-width:560px" placeholder="http://192.168.x.x:8080/part/savefields">
+            <label class="f">API Base URL</label>
+            <input type="url" id="apiUrl" style="width:100%;max-width:560px" placeholder="http://localhost/_KNEXY/api/D16G8ERO4O5SSRYXQ0XHRJK3LJ5AWO1I">
           </div>
           <div>
             <label class="f">Batch</label>
@@ -728,21 +703,6 @@ ul.tight li{margin-bottom:3px}
         </div>
         <div class="sync-status" id="apiSyncStatus"></div>
         <div class="note" style="margin-top:10px;font-size:11px">Only participants with a valid Bib number are synced. If the sync returns a network error, confirm that RR14's Custom API is enabled and your device can reach the RR14 machine on the network.</div>
-      </div>
-    </section>
-
-    <!-- STEP 8 -->
-    <section class="step" id="step8">
-      <h2>Timing Point Mapping</h2>
-      <p class="sub">The recce sheet — one card per timing point, GPS pin on top, contests &amp; splits below.
-        Tap a split chip to link (or unlink) it to this timing point. This is the clearest way to answer
-        "what reads here?" for anyone on course, in the tent, or driving the route. Multiple chips can be
-        lit up at once — e.g. Start and Finish sharing the same mat on a loop course.</p>
-
-      <div class="stats" id="tpmStats"></div>
-
-      <div class="card">
-        <div id="tpmList"></div>
       </div>
     </section>
   </main>
@@ -1629,17 +1589,17 @@ function effectiveAgeGroups(c){
 
 function listShell(listName,headline2,fields,orders,filters,maxRecords=0,fontSize=10,lineDynFmt=""){
   return {ListName:listName,BottomPicture:"",BottomPictureShow:0,
-    ColumnHeadsFontName:"Roboto Medium",ColumnHeadsFontSize:fontSize,ColumnHeadsFontBold:true,
+    ColumnHeadsFontName:"Roboto",ColumnHeadsFontSize:fontSize,ColumnHeadsFontBold:true,
     ColumnHeadsFontItalic:false,ColumnHeadsFontUnderlined:false,ColumnHeadsColor:"",
     ColumnHeadsShow:2,Columns:1,ColumnSpacing:5,CoverSheet:"",BackSheet:"",Design:"",
     DesignShow:2,EveryOtherLineGray:true,FontName:"Roboto",FontSize:fontSize,
-    FooterFontName:"Roboto Light",FooterFontSize:8,FooterFontBold:false,
+    FooterFontName:"Roboto",FooterFontSize:8,FooterFontBold:false,
     FooterFontItalic:false,FooterFontUnderlined:false,FooterColor:"",
     GrayLine:true,HeadLine1:"[Event.Name]",
-    HeadLine1FontName:"Roboto Black",HeadLine1FontSize:18,HeadLine1FontBold:false,
+    HeadLine1FontName:"Roboto",HeadLine1FontSize:18,HeadLine1FontBold:false,
     HeadLine1FontItalic:false,HeadLine1FontUnderlined:false,HeadLine2:headline2,
     HeadLine1Color:"",HeadLine1Show:2,
-    HeadLine2FontName:"Roboto Medium",HeadLine2FontSize:13,
+    HeadLine2FontName:"Roboto",HeadLine2FontSize:13,
     HeadLine2FontBold:false,HeadLine2FontItalic:false,HeadLine2FontUnderlined:false,
     HeadLine2Color:"",HeadLine2Show:2,HeightBottomPicture:40,LineColor:"",
     LineBackColor:"",LineDynamicFormat:lineDynFmt,LineSpacing:1.1,MaxRecords:maxRecords,
@@ -1787,22 +1747,24 @@ function buildAgeGroupPodiumLvs(depth=3){
     [lvsFlt("STATUS","=","0"),lvsFlt("AgeGroupRank1",">","0"),
      lvsFlt("AgeGroupRank1","<=",String(depth))],0,10,PODIUM);
 }
-// One-category-at-a-time variant of the podium above — a single printable sheet for
-// exactly one contest's one age bracket (e.g. for a per-category award announcement),
-// using the configured Age Groups rather than the generic cross-event summary.
-function buildAgeGroupPodiumForLvs(c,ag,depth=3){
+// One printable list per contest covering ALL configured age categories of that contest —
+// replaces the old one-list-per-age-group fan-out. Groups by AGEGROUP1 with a page break
+// before each bracket (PageBreak=1) so every age category prints on its own page within the
+// single list, ranked within the group via AgeGroupRank1 (from the AGRank ranking).
+function buildAgeGroupPodiumForContestLvs(c,depth=3){
   const PODIUM=`if([AgeGroupRank1]=1;"${FMT.GOLD};BBC(#D4AC0D);BBW(2)";if([AgeGroupRank1]=2;"${FMT.SILVER};${FMT.SEP}";if([AgeGroupRank1]=3;"${FMT.BRONZE};BBC(#CD853F);BBW(1)";"")))`;
-  return listShell(`04-Podium|${c.name}_AgeGroup_Podium_${sanitizeFileName(ag.name)}`,
-    `Age Group Podium — ${c.name} · ${ag.name}`,
-    [lvsField("AgeGroupRank1","Rank",{bold:true,align:2,dynFmt:fmtRank('AgeGroupRank1')}),
+  return listShell(`04-Podium|${c.name}_AgeGroup_Podium`,
+    `Age Group Podium — ${c.name}`,
+    [lvsField("AGEGROUP1","Age Group",{bold:true,dynFmt:`"BLC(#004F98);BLW(2)"`}),
+     lvsField("AgeGroupRank1","Rank",{bold:true,align:2,dynFmt:fmtRank('AgeGroupRank1')}),
      lvsField("BIB","Bib"),lvsField("FLNAME","Name",{bold:true}),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
      lvsField('if([Finish.CHIP.TEXT] > 0 ;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip time",
        {bold:true,dynFmt:`"C(#1A7A4A);B"`}),
      lvsField("CLUB","Club")],
-    [lvsOrder("AgeGroupRank1")],
+    [lvsOrder("AGEGROUP1",1,2),lvsOrder("AgeGroupRank1")],
     [lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STATUS","=","0"),
-     lvsFlt("AGEGROUP1","=",ag.name),lvsFlt("AgeGroupRank1",">","0"),
+     lvsFlt("AgeGroupRank1",">","0"),
      lvsFlt("AgeGroupRank1","<=",String(depth))],0,10,PODIUM);
 }
 function buildSplitInvestigationLvs(c){
@@ -1826,7 +1788,7 @@ function buildSplitInvestigationLvs(c){
     [lvsFlt("CONTEST","=",String(c.id))],0,8,
     `if([STATUS]>0;"BG(#FFFACD)";"")` );
 }
-const MONITORING_TEMPLATE = {"ListName": "03-Monitoring|Course dashboard", "BottomPicture": "", "BottomPictureShow": 0, "ColumnHeadsFontName": "Roboto Medium", "ColumnHeadsFontSize": 8, "ColumnHeadsFontBold": true, "ColumnHeadsFontItalic": false, "ColumnHeadsFontUnderlined": false, "ColumnHeadsColor": "", "ColumnHeadsShow": 2, "Columns": 1, "ColumnSpacing": 5, "CoverSheet": "", "BackSheet": "", "Design": "PDF Background", "DesignShow": 2, "EveryOtherLineGray": true, "FontName": "Roboto Light", "FontSize": 8, "FooterFontName": "Roboto Light", "FooterFontSize": 8, "FooterFontBold": false, "FooterFontItalic": false, "FooterFontUnderlined": false, "FooterColor": "", "GrayLine": true, "HeadLine1": "[EVENT.NAME]", "HeadLine1FontName": "Roboto Black", "HeadLine1FontSize": 16, "HeadLine1FontBold": false, "HeadLine1FontItalic": false, "HeadLine1FontUnderlined": false, "HeadLine2": "[CONTEST.NAME]", "HeadLine1Color": "", "HeadLine1Show": 2, "HeadLine2FontName": "", "HeadLine2FontSize": 16, "HeadLine2FontBold": true, "HeadLine2FontItalic": false, "HeadLine2FontUnderlined": false, "HeadLine2Color": "", "HeadLine2Show": 0, "HeightBottomPicture": 40, "LineColor": "", "LineBackColor": "", "LineDynamicFormat": "", "LineSpacing": 1.1, "MaxRecords": 0, "MultiplierField": "[ContestTotalNumberOfSplits]+8", "PageFormat": 0, "PageMarginBottom": 8, "PageMarginLeft": 10, "PageMarginRight": 10, "PageMarginTop": 35, "PageSize": 3, "PageHeight": 297, "PageWidth": 210, "SepLine": false, "TopRightPicture": "", "TopRightPictureShow": 0, "ListHeaderText": "{EN:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"en\")]\n</div>|DE:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"de\")]\n</div>|FR:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"fr\")]\n</div>}", "ListFooterText": "", "ListHeaderFooterFontName": "", "ListHeaderFooterFontSize": 10, "ListHeaderFooterFontBold": false, "ListHeaderFooterFontItalic": false, "ListHeaderFooterFontUnderlined": false, "ListHeaderFooterAlignment": 1, "Remarks": "Contest-agnostic course dashboard. Generated by NovaRace RR14 Builder", "LastChange": "", "FooterText1": "[DateTime]", "FooterText2": "{EN:[text([OutputTimerFooter];\"en\")]|DE:[text([OutputTimerFooter];\"de\")]|FR:[text([OutputTimerFooter];\"fr\")]}", "FooterText3": "[page]/[pages]", "Orders": [{"Expression": "CONTEST.OrderPos", "Descending": false, "Grouping": 0, "GroupFilterDefault": 1, "GroupFilterLabel": "", "PageBreak": 0, "FontName": "", "FontSize": 12, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Color": "", "BackgroundColor": "", "Spacing": 0}, {"Expression": "CONTEST.NAME", "Descending": false, "Grouping": 2, "GroupFilterDefault": 0, "GroupFilterLabel": "Contest", "PageBreak": 0, "FontName": "Roboto Black", "FontSize": 12, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Color": "", "BackgroundColor": "", "Spacing": 0}], "Filters": [{"OrConjunction": false, "Expression1": "BibContestRank", "Operator": "=", "Expression2": "1"}, {"OrConjunction": false, "Expression1": "CONTEST", "Operator": ">", "Expression2": "0"}], "Fields": [{"Expression": "\"\"", "Label": "", "Label2": "", "Alignment": 1, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "\"BG(\" & [CONTEST.COLOR] & \")\"", "PreviewOnly": false, "ResponsiveHide": -1}, {"Expression": "switch({n}<=[ContestNumberOfSplits]+[ContestHasStart];{n}-[ContestHasStart];)", "Label": "", "Label2": "", "Alignment": 1, "FontBold": true, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;[Start.NAME];{n}<=[ContestNumberOfSplits]+[ContestHasStart];DFirst(\"[Split\" & val({n}-[ContestHasStart]) & \".LABEL]\";\"[CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;[Spotter.NAME]; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;[Finish.LABEL]; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"Statistics\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+4;\"Entered\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+5;\"Started\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+6;\"Finished\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+7;\"DNS\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+8;\"DNF\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+9;\"DSQ\"; )", "Label": "Split", "Label2": "", "Alignment": 1, "FontBold": true, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "if({n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"B;BG(#EBEBEB)\")", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;DCount(\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]); {n}<=[ContestNumberOfSplits]+[ContestHasStart];DCount(\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;DCount(\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;DCount(\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"Count\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+4;DCount(\"[CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+5;DCount(\"[STARTED] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+6;DCount(\"[FINISHED] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+7;DCount(\"[STATUS]=4 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+8;DCount(\"[STATUS]=3 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+9;DCount(\"[STATUS]=2 AND [CONTEST]=\" & [CONTEST]); )", "Label": "Detected", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "if({n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"B;BG(#EBEBEB)\")", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch([{n}]=1 AND [ContestHasStart]=1;dCount(\"[{LastSplit}.OrderPos]=0 AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]<=[ContestNumberOfSplits]+[ContestHasStart];dCount(\"[Split\" & val([{n}]-[ContestHasStart]) & \".OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;dCount(\"[Spotter.OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;dCount(\"[Finish.OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]))", "Label": "Expected", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;format(DMin(\"[Start.TOD.DECIMAL]\";\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}<=[ContestNumberOfSplits]+[ContestHasStart];format(DMin(\"[Split\" & val({n}-[ContestHasStart]) & \".TOD.DECIMAL]\";\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;format(DMin(\"[Spotter.TOD.DECIMAL]\";\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;format(DMin(\"[Finish.TOD.DECIMAL]\";\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"))", "Label": "First", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;format(DMax(\"[Start.TOD.DECIMAL]\";\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}<=[ContestNumberOfSplits]+[ContestHasStart];format(DMax(\"[Split\" & val({n}-[ContestHasStart]) & \".TOD.DECIMAL]\";\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;format(DMax(\"[Spotter.TOD.DECIMAL]\";\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;format(DMax(\"[Finish.TOD.DECIMAL]\";\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"))", "Label": "Last", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}], "SelectorResults": []};
+const MONITORING_TEMPLATE = {"ListName": "03-Monitoring|Course dashboard", "BottomPicture": "", "BottomPictureShow": 0, "ColumnHeadsFontName": "Roboto", "ColumnHeadsFontSize": 8, "ColumnHeadsFontBold": true, "ColumnHeadsFontItalic": false, "ColumnHeadsFontUnderlined": false, "ColumnHeadsColor": "", "ColumnHeadsShow": 2, "Columns": 1, "ColumnSpacing": 5, "CoverSheet": "", "BackSheet": "", "Design": "PDF Background", "DesignShow": 2, "EveryOtherLineGray": true, "FontName": "Roboto", "FontSize": 8, "FooterFontName": "Roboto", "FooterFontSize": 8, "FooterFontBold": false, "FooterFontItalic": false, "FooterFontUnderlined": false, "FooterColor": "", "GrayLine": true, "HeadLine1": "[EVENT.NAME]", "HeadLine1FontName": "Roboto", "HeadLine1FontSize": 16, "HeadLine1FontBold": false, "HeadLine1FontItalic": false, "HeadLine1FontUnderlined": false, "HeadLine2": "[CONTEST.NAME]", "HeadLine1Color": "", "HeadLine1Show": 2, "HeadLine2FontName": "", "HeadLine2FontSize": 16, "HeadLine2FontBold": true, "HeadLine2FontItalic": false, "HeadLine2FontUnderlined": false, "HeadLine2Color": "", "HeadLine2Show": 0, "HeightBottomPicture": 40, "LineColor": "", "LineBackColor": "", "LineDynamicFormat": "", "LineSpacing": 1.1, "MaxRecords": 0, "MultiplierField": "[ContestTotalNumberOfSplits]+8", "PageFormat": 0, "PageMarginBottom": 8, "PageMarginLeft": 10, "PageMarginRight": 10, "PageMarginTop": 35, "PageSize": 3, "PageHeight": 297, "PageWidth": 210, "SepLine": false, "TopRightPicture": "", "TopRightPictureShow": 0, "ListHeaderText": "{EN:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"en\")]\n</div>|DE:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"de\")]\n</div>|FR:<div style=\"display:flex;margin:none;padding:5px;width:100%;justify-content:center;align-items:center;background-color:[EVENT.Color2];color:white;font-weight:bold;font-size:1.5rem\">\n[DCount(\"[CONTEST]>0 AND [FINISHED]=0 AND [STATUS]=0\")] [text([ExpectedToFinish];\"fr\")]\n</div>}", "ListFooterText": "", "ListHeaderFooterFontName": "", "ListHeaderFooterFontSize": 10, "ListHeaderFooterFontBold": false, "ListHeaderFooterFontItalic": false, "ListHeaderFooterFontUnderlined": false, "ListHeaderFooterAlignment": 1, "Remarks": "Contest-agnostic course dashboard. Generated by NovaRace RR14 Builder", "LastChange": "", "FooterText1": "[DateTime]", "FooterText2": "{EN:[text([OutputTimerFooter];\"en\")]|DE:[text([OutputTimerFooter];\"de\")]|FR:[text([OutputTimerFooter];\"fr\")]}", "FooterText3": "[page]/[pages]", "Orders": [{"Expression": "CONTEST.OrderPos", "Descending": false, "Grouping": 0, "GroupFilterDefault": 1, "GroupFilterLabel": "", "PageBreak": 0, "FontName": "", "FontSize": 12, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Color": "", "BackgroundColor": "", "Spacing": 0}, {"Expression": "CONTEST.NAME", "Descending": false, "Grouping": 2, "GroupFilterDefault": 0, "GroupFilterLabel": "Contest", "PageBreak": 0, "FontName": "Roboto", "FontSize": 12, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Color": "", "BackgroundColor": "", "Spacing": 0}], "Filters": [{"OrConjunction": false, "Expression1": "BibContestRank", "Operator": "=", "Expression2": "1"}, {"OrConjunction": false, "Expression1": "CONTEST", "Operator": ">", "Expression2": "0"}], "Fields": [{"Expression": "\"\"", "Label": "", "Label2": "", "Alignment": 1, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "\"BG(\" & [CONTEST.COLOR] & \")\"", "PreviewOnly": false, "ResponsiveHide": -1}, {"Expression": "switch({n}<=[ContestNumberOfSplits]+[ContestHasStart];{n}-[ContestHasStart];)", "Label": "", "Label2": "", "Alignment": 1, "FontBold": true, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;[Start.NAME];{n}<=[ContestNumberOfSplits]+[ContestHasStart];DFirst(\"[Split\" & val({n}-[ContestHasStart]) & \".LABEL]\";\"[CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;[Spotter.NAME]; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;[Finish.LABEL]; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"Statistics\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+4;\"Entered\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+5;\"Started\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+6;\"Finished\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+7;\"DNS\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+8;\"DNF\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+9;\"DSQ\"; )", "Label": "Split", "Label2": "", "Alignment": 1, "FontBold": true, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "if({n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"B;BG(#EBEBEB)\")", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;DCount(\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]); {n}<=[ContestNumberOfSplits]+[ContestHasStart];DCount(\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;DCount(\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;DCount(\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"Count\"; {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+4;DCount(\"[CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+5;DCount(\"[STARTED] AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+6;DCount(\"[FINISHED] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+7;DCount(\"[STATUS]=4 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+8;DCount(\"[STATUS]=3 AND [CONTEST]=\" & [CONTEST]); {n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+9;DCount(\"[STATUS]=2 AND [CONTEST]=\" & [CONTEST]); )", "Label": "Detected", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "if({n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+3;\"B;BG(#EBEBEB)\")", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch([{n}]=1 AND [ContestHasStart]=1;dCount(\"[{LastSplit}.OrderPos]=0 AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]<=[ContestNumberOfSplits]+[ContestHasStart];dCount(\"[Split\" & val([{n}]-[ContestHasStart]) & \".OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;dCount(\"[Spotter.OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]);[{n}]=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;dCount(\"[Finish.OrderPos]>[{LastSplit}.OrderPos] AND [STATUS]=0 AND [CONTEST]=\" & [CONTEST]))", "Label": "Expected", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;format(DMin(\"[Start.TOD.DECIMAL]\";\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}<=[ContestNumberOfSplits]+[ContestHasStart];format(DMin(\"[Split\" & val({n}-[ContestHasStart]) & \".TOD.DECIMAL]\";\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;format(DMin(\"[Spotter.TOD.DECIMAL]\";\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;format(DMin(\"[Finish.TOD.DECIMAL]\";\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"))", "Label": "First", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}, {"Expression": "switch({n}=1 AND [ContestHasStart]=1;format(DMax(\"[Start.TOD.DECIMAL]\";\"[Start.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}<=[ContestNumberOfSplits]+[ContestHasStart];format(DMax(\"[Split\" & val({n}-[ContestHasStart]) & \".TOD.DECIMAL]\";\"[Split\" & val({n}-[ContestHasStart]) & \".Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"); {n}=[ContestNumberOfSplits]+[ContestHasStart]+1 AND [ContestHasSpotter]=1;format(DMax(\"[Spotter.TOD.DECIMAL]\";\"[Spotter.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\");{n}=[ContestNumberOfSplits]+[ContestHasStart]+[ContestHasSpotter]+1;format(DMax(\"[Finish.TOD.DECIMAL]\";\"[Finish.Positive] AND [CONTEST]=\" & [CONTEST]);\"D:hh:mm:ss\"))", "Label": "Last", "Label2": "", "Alignment": 2, "FontBold": false, "FontItalic": false, "FontUnderlined": false, "Line": 1, "Color": "", "Link": "", "ColSpan": 0, "ColOffset": 0, "Position": 0, "DynamicFormat": "", "PreviewOnly": false, "ResponsiveHide": 0}], "SelectorResults": []};
 function buildMonitoringLvs(){ return JSON.parse(JSON.stringify(MONITORING_TEMPLATE)); }
 
 /* ---- User-Defined Fields & Functions ---- */
@@ -1917,16 +1879,17 @@ function buildUserDefinedFieldsLvs(){
 function buildParticipantStatsLvs(){
   const F=lvsField;
   // BibContestRank=1 → exactly one representative row per contest (lowest BIB in each contest).
-  // DCount expressions reference [CONTEST] from that row to aggregate across all participants
-  // in that contest. MultiplierField="1" (Record Multiplier) pins each base row to appear
-  // exactly once — same pattern the Course Dashboard uses (MultiplierField=[ContestTotalNumberOfSplits]+8).
-  const withAG='DCount("[CONTEST]=" & [CONTEST] & " AND len([AGEGROUP1])>0")';
+  // DCount expressions reference [Contest] from that row to aggregate across all participants
+  // in that contest. Field references ([Contest], [Gender], [AgeGroup1.ID]) match the RR14
+  // query pattern the user verified as working — count by numeric age-group ID, not name.
+  // MultiplierField="1" (Record Multiplier) pins each base row to appear exactly once — same
+  // pattern the Course Dashboard uses (MultiplierField=[ContestTotalNumberOfSplits]+8).
   const fields=[
     F("CONTEST.NAME","Contest",{bold:true,dynFmt:`"BLC(#004F98);BLW(3);${FMT.SEP}"`}),
-    F('DCount("[CONTEST]=" & [CONTEST])',"Total Entries",{align:2,bold:true,dynFmt:'"C(#004F98)"'}),
-    F('DCount("[CONTEST]=" & [CONTEST] & " AND [SEX]=""m""")',"Male",{align:2,dynFmt:`"${FMT.MALE}"`}),
-    F('DCount("[CONTEST]=" & [CONTEST] & " AND [SEX]=""f""")',"Female",{align:2,dynFmt:`"${FMT.FEMALE}"`}),
-    F(`if(${withAG}>0;${withAG};"")`,"With Age Group",{align:2}),
+    F('dCount("[Contest]=" & [Contest])',"Total Entries",{align:2,bold:true,dynFmt:'"C(#004F98)"'}),
+    F('dCount("[Contest]=" & [Contest] & " AND [Gender]=""m""")',"Male",{align:2,dynFmt:`"${FMT.MALE}"`}),
+    F('dCount("[Contest]=" & [Contest] & " AND [Gender]=""f""")',"Female",{align:2,dynFmt:`"${FMT.FEMALE}"`}),
+    F('dCount("[Contest]=" & [Contest] & " AND [AgeGroup1.ID]>0")',"With Age Group",{align:2}),
   ];
   const shell=listShell("01-PreRace|Participant Statistics","Participant Registration Statistics",
     fields,[lvsOrder("CONTEST.OrderPos")],
@@ -1936,14 +1899,18 @@ function buildParticipantStatsLvs(){
 }
 
 // Per-contest breakdown by configured age bracket (one column per bracket, M/F combined
-// count) — complements the lump "With Age Group" count above once real bracket names
-// are known. Same BibContestRank=1 + MultiplierField="1" single-representative-row
-// pattern as buildParticipantStatsLvs, just scoped to one contest and one column per group.
+// count) — complements the lump "With Age Group" count above. Counts by the numeric RR14
+// age-group ID ([AgeGroup1.ID]=<id>, the verified working pattern); when an age group has
+// no RR14 ID entered it falls back to name matching on AGEGROUP1.NAME. Same
+// BibContestRank=1 + MultiplierField="1" single-representative-row pattern as
+// buildParticipantStatsLvs, just scoped to one contest and one column per group.
 function buildAgeGroupStatsLvs(c){
   const F=lvsField;
   const fields=[F("CONTEST.NAME","Contest",{bold:true,dynFmt:`"BLC(#004F98);BLW(3);${FMT.SEP}"`})];
   effectiveAgeGroups(c).forEach(ag=>{
-    const cnt=`DCount("[CONTEST]=" & [CONTEST] & " AND [AGEGROUP1]=""${ag.name}""")`;
+    const cnt=ag.id!=null&&ag.id!==""
+      ?`dCount("[Contest]=" & [Contest] & " AND [AgeGroup1.ID]=" & ${+ag.id})`
+      :`dCount("[Contest]=" & [Contest] & " AND [AGEGROUP1.NAME]=""${ag.name}"")`;
     fields.push(F(cnt,ag.name,{align:2}));
   });
   const shell=listShell(`01-PreRace|${c.name}_AgeGroup_Statistics`,`Age Group Statistics — ${c.name}`,
@@ -2354,13 +2321,13 @@ function buildLiveProgressBarTemplateLvs(){
   return {
     ListName:"Templates|Live_withprogressbar",
     BottomPicture:"",BottomPictureShow:0,
-    ColumnHeadsFontName:"Roboto Medium",ColumnHeadsFontSize:9,ColumnHeadsFontBold:false,
+    ColumnHeadsFontName:"Roboto",ColumnHeadsFontSize:9,ColumnHeadsFontBold:false,
     ColumnHeadsFontItalic:false,ColumnHeadsFontUnderlined:false,ColumnHeadsColor:"",ColumnHeadsShow:2,
     Columns:1,ColumnSpacing:5,CoverSheet:"",BackSheet:"",Design:"Output_General",DesignShow:2,
-    EveryOtherLineGray:true,FontName:"Roboto Light",FontSize:9,
+    EveryOtherLineGray:true,FontName:"Roboto",FontSize:9,
     FooterFontName:"",FooterFontSize:10,FooterFontBold:false,FooterFontItalic:false,
     FooterFontUnderlined:false,FooterColor:"",GrayLine:false,
-    HeadLine1:"[EVENT.NAME]",HeadLine1FontName:"Roboto Black",HeadLine1FontSize:12,
+    HeadLine1:"[EVENT.NAME]",HeadLine1FontName:"Roboto",HeadLine1FontSize:12,
     HeadLine1FontBold:false,HeadLine1FontItalic:false,HeadLine1FontUnderlined:true,
     HeadLine2:"Live — [CONTEST.NAME]",HeadLine1Color:"",HeadLine1Show:2,
     HeadLine2FontName:"",HeadLine2FontSize:16,HeadLine2FontBold:true,
@@ -2877,7 +2844,7 @@ const state = {
   globalAgeGroups: defaultAgeGroups() // Default age group brackets
 };
 const STAGE_LABELS=["","Upload participants","Map columns","Contests & rules","Validate",
-  "Export StartList","Timing Points","Splits & output lists","Timing Point Mapping"];
+  "Export StartList","Timing Points","Splits & output lists"];
 
 /* ---------- stage rail ---------- */
 function gotoStep(n){
@@ -2891,7 +2858,7 @@ function gotoStep(n){
     el.classList.toggle("reachable",k<=state.maxStep&&k!==n);
   });
   $("#backBtn").style.visibility = n===1?"hidden":"visible";
-  $("#nextBtn").classList.toggle("hidden", n===8);
+  $("#nextBtn").classList.toggle("hidden", n===7);
   $("#exportBtn").classList.toggle("hidden", n!==5);
   if(n!==5){ $("#exportAFBtn").classList.add("hidden"); $("#exportContestsBtn").classList.add("hidden"); }
   $("#zipBtn").classList.toggle("hidden", n!==7);
@@ -2903,7 +2870,6 @@ function gotoStep(n){
   if(n===5) renderExport();
   if(n===6) renderTimingPoints();
   if(n===7) enterSplitsStage();
-  if(n===8) enterMappingStage();
 }
 document.querySelectorAll(".stage").forEach(el=>el.addEventListener("click",()=>{
   const k=+el.dataset.step;
@@ -2936,7 +2902,6 @@ function updateBar(){
       msg.textContent=`${miss.length} categor${miss.length>1?"ies":"y"} still need a contest number.`; }
   }
   if (state.step===5){ $("#nextBtn").textContent="Timing Points →"; }
-  else if (state.step===7){ $("#nextBtn").textContent="Timing Point Mapping →"; }
   else $("#nextBtn").textContent="Continue →";
   if (state.step===6){
     msg.textContent = state.timingPoints.length
@@ -2948,12 +2913,6 @@ function updateBar(){
       .concat(lvsContestIdErrors());
     if(errs.length){ msg.textContent=errs[0]; }
     else msg.textContent="Pack ready — download the ZIP.";
-  }
-  if (state.step===8){
-    const unlinked=state.timingPoints.filter(t=>!splitsForTP(t.name).length).length;
-    msg.textContent = !state.timingPoints.length ? "No timing points yet — add some in the Timing Points step."
-      : unlinked ? `${unlinked} timing point(s) still need a contest/split linked.`
-      : "Every timing point is linked — recce sheet is ready to share.";
   }
   if (state.step===4 && state.processed){
     const e=state.processed.issues.filter(i=>i.sev==="error").length;
@@ -3475,7 +3434,6 @@ function tpUid(){ return "tp"+(_tpSeq++); }
 // regardless of extra spaces or letter case.
 function tpNorm(n){ return String(n||"").trim(); }
 function tpKey(n){ return tpNorm(n).toLowerCase(); }
-function tpMatches(a,b){ return tpKey(a)===tpKey(b); }
 
 function splitsForTP(tpName){
   const name=tpKey(tpName);
@@ -3751,8 +3709,9 @@ function renderAgeGroups(){
       td.appendChild(inp); return td;
     };
     tr.appendChild(mk("name","text","150px"));
-    tr.appendChild(mk("minAge","number","80px","0"));
-    tr.appendChild(mk("maxAge","number","80px","∞"));
+    tr.appendChild(mk("minAge","number","70px","0"));
+    tr.appendChild(mk("maxAge","number","70px","∞"));
+    tr.appendChild(mk("id","number","60px","optional"));
     const {dobFrom,dobTo}=ageGroupDOBBounds(ag,ref);
     tdPrev=document.createElement("td"); tdPrev.className="mono samp";
     tdPrev.style.maxWidth="none"; tdPrev.textContent=`${dobFrom} → ${dobTo}`;
@@ -3765,7 +3724,7 @@ function renderAgeGroups(){
     tb.appendChild(tr);
   });
   if(!groups.length)
-    tb.innerHTML=`<tr><td colspan="5" style="color:var(--dim)">No age groups configured${shared?"":" for this contest"} — results will show without an age category. Use ＋ Add age group${shared?"":", or leave empty if this contest doesn't need one (e.g. an Elite/Open race)"}.</td></tr>`;
+    tb.innerHTML=`<tr><td colspan="6" style="color:var(--dim)">No age groups configured${shared?"":" for this contest"} — results will show without an age category. Use ＋ Add age group${shared?"":", or leave empty if this contest doesn't need one (e.g. an Elite/Open race)"}.</td></tr>`;
 }
 $("#agrpShared").onchange=()=>{
   state.ageGroupsShared=$("#agrpShared").checked;
@@ -4028,80 +3987,6 @@ $("#exportersBtn").onclick=()=>{
   URL.revokeObjectURL(a.href);
 };
 
-/* ================= STAGE 8: timing point mapping (recce sheet) ================= */
-const _tpmExpanded=new Set(); // "ti-ci" keys currently expanded, survives re-renders
-function enterMappingStage(){
-  syncTimingPointsFromSplits();
-  renderTPMapping();
-}
-
-function renderTPMapping(){
-  const totalSplits=state.lvs.contests.reduce((n,c)=>n+c.splits.length,0);
-  const blankTPSplits=state.lvs.contests.reduce((n,c)=>n+c.splits.filter(s=>!String(s.tp||"").trim()).length,0);
-  const orphanTPs=state.timingPoints.filter(t=>!splitsForTP(t.name).length).length;
-  $("#tpmStats").innerHTML=`
-    <div class="stat"><div class="n">${state.timingPoints.length}</div><div class="l">Timing Points</div></div>
-    <div class="stat k"><div class="n">${totalSplits-blankTPSplits}</div><div class="l">Splits Linked</div></div>
-    <div class="stat ${blankTPSplits?'w':''}"><div class="n">${blankTPSplits}</div><div class="l">Splits Unlinked</div></div>
-    <div class="stat ${orphanTPs?'w':''}"><div class="n">${orphanTPs}</div><div class="l">Empty Timing Points</div></div>
-  `;
-
-  const wrap=$("#tpmList");
-  if(!state.timingPoints.length){
-    wrap.innerHTML=`<div class="note">No timing points yet. Go back to <b>Timing Points</b> to log the route's checkpoints first.</div>`;
-    return;
-  }
-  wrap.innerHTML=state.timingPoints.map((t,ti)=>{
-    const gps=(t.lat!=null&&t.lon!=null)
-      ?`<a class="tpm-gps-link" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${t.lat},${t.lon}">📍 Open in Maps · ${t.lat.toFixed(5)}, ${t.lon.toFixed(5)}</a>`
-      :`<span class="tpm-gps-missing">📍 No GPS captured yet — add it in the Timing Points step</span>`;
-    const contestBlocks=state.lvs.contests.map((c,ci)=>{
-      if(!c.splits.length) return `<div class="tpm-contest empty"><span>${esc(c.name)}</span><span class="tpm-note">no splits configured</span></div>`;
-      const linkedNames=c.splits.filter(s=>tpMatches(s.tp,t.name)).map(s=>s.name);
-      const chips=c.splits.map((s,si)=>{
-        const on=tpMatches(s.tp,t.name);
-        return `<button type="button" class="tpm-chip ${on?"on":""}" data-t="${ti}" data-c="${ci}" data-s="${si}">${esc(s.name)}</button>`;
-      }).join("");
-      const badgeText = linkedNames.length ? esc(linkedNames.join(", ")) : "tap to link";
-      const key=`${ti}-${ci}`, open=_tpmExpanded.has(key);
-      return `<div class="tpm-contest">
-        <button type="button" class="tpm-contest-head" data-toggle="${key}">
-          <span>${esc(c.name)}</span>
-          <span class="tpm-badge ${linkedNames.length?"on":""}">${badgeText}</span>
-        </button>
-        <div class="tpm-chips" id="tpmChips-${key}" style="display:${open?"flex":"none"}">${chips}</div>
-      </div>`;
-    }).join("");
-    return `<div class="tpm-card">
-      <div class="tpm-head">
-        <span class="tpm-idx">TP${ti+1}</span>
-        <div><div class="tpm-name">${esc(t.name)}</div>${t.description?`<div class="tpm-desc">${esc(t.description)}</div>`:""}</div>
-      </div>
-      <div class="tpm-gps-row">${gps}</div>
-      <div class="tpm-contests">${contestBlocks}</div>
-    </div>`;
-  }).join("");
-
-  wrap.querySelectorAll(".tpm-chip").forEach(btn=>{
-    btn.onclick=()=>{
-      const ti=+btn.dataset.t, ci=+btn.dataset.c, si=+btn.dataset.s;
-      const t=state.timingPoints[ti], s=state.lvs.contests[ci].splits[si];
-      const isOn=tpMatches(s.tp,t.name);
-      s.tp=isOn?"":t.name;
-      refreshTPDatalist();
-      renderTPMapping();
-    };
-  });
-  wrap.querySelectorAll(".tpm-contest-head").forEach(h=>{
-    h.onclick=()=>{
-      const key=h.dataset.toggle;
-      if(_tpmExpanded.has(key)) _tpmExpanded.delete(key); else _tpmExpanded.add(key);
-      const el=document.getElementById("tpmChips-"+key);
-      el.style.display = _tpmExpanded.has(key) ? "flex" : "none";
-    };
-  });
-}
-
 /* ---------- ZIP export ---------- */
 $("#zipBtn").onclick=async ()=>{
   // Split validation only gates the Splits LVS files, not output lists
@@ -4158,16 +4043,16 @@ $("#zipBtn").onclick=async ()=>{
     }
     // AgeGroups.lvs — plain semicolon-delimited import (not JSON), one file per contest,
     // only when brackets are configured (shared list, or that contest's own). Also fans
-    // out the age-category variants of the Live Leaderboard / Age Group Podium /
-    // Statistics lists below.
+    // out the age-category variants of the Live Leaderboard below (the Age Group Podium is
+    // a single combined list per contest, not one per bracket).
     const cAgeGroups=effectiveAgeGroups(c);
     if(cAgeGroups.length){
       zip.folder("AgeGroups").file(`AgeGroups_${s}.lvs`,buildAgeGroupsTxt(cAgeGroups,ageRefDate())); count++;
       if(ck("pk01")){ zip.folder("01-PreRace").file(`List_01_${s}_AgeGroup_Statistics.lvs`,J(buildAgeGroupStatsLvs(c))); count++; }
       cAgeGroups.forEach(ag=>{
         if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live_Leaderboard_${safe(ag.name)}.lvs`,J(buildLiveLeaderboardLvs(c,ag))); count++; }
-        if(ck("pk12")){ zip.folder("04-Podium").file(`List_12_${s}_AgeGroup_Podium_${safe(ag.name)}.lvs`,J(buildAgeGroupPodiumForLvs(c,ag,depth))); count++; }
       });
+      if(ck("pk12")){ zip.folder("04-Podium").file(`List_12_${s}_AgeGroup_Podium.lvs`,J(buildAgeGroupPodiumForContestLvs(c,depth))); count++; }
     }
     // 04 – Live Leaderboard (always per-contest)
     if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live_Leaderboard.lvs`,J(buildLiveLeaderboardLvs(c))); count++; }
@@ -4258,6 +4143,15 @@ function buildApiRecords(){
   if(stored) urlEl.value=stored;
   urlEl.oninput=()=>localStorage.setItem("rr14_api_url",urlEl.value.trim());
 
+  // RR14 Custom API base URL (http://host/_INSTALL/api/KEY) needs the method
+  // path appended; accept either form so a full endpoint also works.
+  function apiSyncEndpoint(raw){
+    let u=String(raw||"").trim();
+    u=u.replace(/[?#].*$/,"").replace(/\/+$/,"");
+    if(!/\/part\/savefields$/i.test(u)) u+="/part/savefields";
+    return u;
+  }
+
   const statusEl=document.getElementById("apiSyncStatus");
   function setStatus(cls,html){
     statusEl.className="sync-status "+cls;
@@ -4265,7 +4159,7 @@ function buildApiRecords(){
   }
 
   document.getElementById("apiSyncBtn").onclick=async()=>{
-    const url=document.getElementById("apiUrl").value.trim();
+    const url=apiSyncEndpoint(document.getElementById("apiUrl").value);
     if(!url){ alert("Please enter the RR14 API endpoint URL."); return; }
 
     const records=buildApiRecords();
