@@ -515,7 +515,14 @@ ul.tight li{margin-bottom:3px}
         <div class="row" style="margin-bottom:10px">
           <div><label class="f">Contest</label><select id="cSel" style="min-width:220px"></select></div>
           <div><label class="f">Name</label><input id="cName" style="width:170px"></div>
-          <div><label class="f">Distance label</label><input id="cDist" style="width:90px" placeholder="10K"></div>
+          <div><label class="f">Sport type</label>
+            <select id="cSport" style="width:110px">
+              <option value="running">Running</option>
+              <option value="cycling">Cycling</option>
+              <option value="fitness">Fitness</option>
+            </select>
+          </div>
+          <div id="cDistWrap"><label class="f">Distance label</label><input id="cDist" style="width:90px" placeholder="10K"></div>
           <div style="align-self:flex-end"><button class="btn ghost" id="cAdd">＋ Add contest</button></div>
           <div style="align-self:flex-end"><button class="btn ghost" id="cDel">Delete</button></div>
         </div>
@@ -548,13 +555,22 @@ ul.tight li{margin-bottom:3px}
 
       <div class="card">
         <h3>Splits for <span id="splitsFor" style="color:var(--text)">—</span></h3>
-        <div class="row" style="margin-bottom:12px;row-gap:10px">
+        <div class="row" id="agCommonForm" style="margin-bottom:12px;row-gap:10px">
+          <div><label class="f">Start/Finish TP</label><input id="agSF" style="width:130px" value="START/FINISH"></div>
+          <div><label class="f">TimeMin (s)</label><input type="number" id="agMin" style="width:80px" value="120"></div>
+        </div>
+        <div class="row" id="agRunForm" style="margin-bottom:12px;row-gap:10px">
           <div><label class="f">Total distance (m)</label><input type="number" id="agTotal" style="width:110px" value="10000"></div>
           <div><label class="f">Interval (m)</label><input type="number" id="agInt" style="width:90px" value="500"></div>
           <div><label class="f">First split at (m)</label><input type="number" id="agFirst" style="width:110px" placeholder="interval ÷ 2"></div>
           <div><label class="f">Timing points (cycled)</label><input id="agTPs" style="width:120px" value="CP1,CP2"></div>
-          <div><label class="f">Start/Finish TP</label><input id="agSF" style="width:130px" value="START/FINISH"></div>
-          <div><label class="f">TimeMin (s)</label><input type="number" id="agMin" style="width:80px" value="120"></div>
+          <div><label class="f">Suspicious leg speed (km/h)</label><input type="number" id="agLegSpeed" style="width:100px" value="30"></div>
+        </div>
+        <div class="row" id="agFitForm" style="margin-bottom:12px;row-gap:10px">
+          <div><label class="f">Stations (one per line, in order)</label><textarea id="agStations" rows="4" style="width:260px" placeholder="Cognitive Sequence&#10;Dumbbell Step-Ups&#10;Farmer's Carry"></textarea></div>
+          <div><label class="f">Distance between stations (m)</label><input type="number" id="agGapM" style="width:130px" value="200"></div>
+        </div>
+        <div class="row" style="margin-bottom:12px">
           <div style="align-self:flex-end"><button class="btn primary" id="agGen">⚡ Generate</button></div>
         </div>
         <div id="splitIssues"></div>
@@ -1430,6 +1446,33 @@ function autoGenSplits(total, interval, tps, sfTP, tmin, firstAt){
   return sp;
 }
 
+function autoGenFitnessSplits(stationNames, gapM, sfTP, tmin){
+  const sanitize=n=>n.replace(/[\[\]]/g,"").trim();
+  const names=stationNames.map(sanitize).filter(Boolean);
+  if(!names.length) throw "Provide at least one station name";
+  if(!(gapM>0)) throw "Distance between stations must be > 0";
+  const lower=names.map(n=>n.toLowerCase());
+  if(new Set(lower).size!==lower.length) throw "Duplicate station names";
+  if(lower.includes("start")||lower.includes("finish"))
+    throw `Station name cannot be "Start" or "Finish" — those are auto-added.`;
+  const sfParts=sfTP.split("/").map(s=>s.trim());
+  const startTP=sfParts[0]||"START";
+  const finishTP=sfParts[1]||sfParts[0]||"FINISH";
+  const sp=[{
+    name:"Start",tp:startTP,dist:0,tmin:-1,tmax:3600,tmode:0,sport:255,
+    label:"Started",backup:startTP+"_BACKUP",backupOffset:2
+  }];
+  names.forEach((name,i)=>sp.push({
+    name,tp:name,dist:gapM*(i+1),tmin,tmax:0,tmode:-3,sport:100,
+    label:name,backup:"",backupOffset:0
+  }));
+  sp.push({
+    name:"Finish",tp:finishTP,dist:gapM*(names.length+1),tmin,tmax:0,tmode:-3,sport:100,
+    label:"Finish",backup:finishTP+"_BACKUP",backupOffset:-2
+  });
+  return sp;
+}
+
 function buildSplitsLvs(contest, idBase=1000){
   const splits=[],ids=[];
   contest.splits.forEach((s,i)=>{
@@ -1440,7 +1483,7 @@ function buildSplitsLvs(contest, idBase=1000){
     splits.push({
       ID:id,
       Name:s.name,
-      Label:s.label||(isStart?"Started":isFinish?"Finish":distanceLabelKm(distKm)),
+      Label:s.label||(isStart?"Started":isFinish?"Finish":(contest.sportType==="fitness"?s.name:distanceLabelKm(distKm))),
       TimingPoint:s.tp,
       Backup:s.backup||(isStart?s.tp+"_BACKUP":isFinish?s.tp+"_BACKUP":""),
       BackupOffset:s.backupOffset!=null?s.backupOffset:(isStart?2:isFinish?-2:0),
@@ -1615,33 +1658,35 @@ function intermediateSplits(c){
 }
 
 function buildResultsListLvs(c, folder="2.ResultsUploadForNovaWebsite"){
-  const F=lvsField;
+  const F=lvsField, showPace=c.sportType!=="fitness";
   const fields=[F('if([OverallRank] < 0 ; "NA";[OverallRank])',"Place"),
     F('if([GenderRank] < 0; "NA";[GenderRank] & "/" & [GenderRank.max])',"Gender Rank"),
     F("BIB","Bib"),F("FLNAME","Name"),
     F(JSON.stringify(c.distLabel||c.name),"Distance"),
     F("MaleFemale","Gender"),
     Object.assign(F('if([Finish.CHIP.TEXT] > 0 ;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip time"),{ResponsiveHide:-1}),
-    F("Finish.GUN","Gun Time"),F("CONTEST.START","Wave Start"),F("Start.TOD","Chip Start"),
-    F('[SPEED] & " km/h"',"Overall Speed"),F('[PACE] & " min/km"',"Overall Pace"),
+    F("Finish.GUN","Gun Time"),F("CONTEST.START","Wave Start"),F("Start.TOD","Chip Start")];
+  if(showPace) fields.push(F('[SPEED] & " km/h"',"Overall Speed"),F('[PACE] & " min/km"',"Overall Pace"));
+  fields.push(
     F("Finish.OVERALL.Gaptop","Overall Gaptime"),
-    F('"-"',"StartDistance"),F('"-"',"StartRank"),F("START.TEXT","Start"),
-    F("START.TOD","StartTOD"),F('"-"',"StartSpeed"),F('"-"',"StartPace")];
+    F('"-"',"StartDistance"),F('"-"',"StartRank"),F("START.TEXT","Start"),F("START.TOD","StartTOD"));
+  if(showPace) fields.push(F('"-"',"StartSpeed"),F('"-"',"StartPace"));
   intermediateSplits(c).forEach(s=>{
     const n=s.name;
     fields.push(
       F(`[${n}.Distance / 1000] & " KM"`,`${n}Distance`),
       F(`if([${n}.OVERALL] > 0;[${n}.OVERALL] & "/" & [${n}.OVERALL.max];"NA")`,`${n}Rank`),
-      F(`${n}.TEXT`,n),F(`${n}.TOD`,`${n}TOD`),
-      F(`${n}.Speed & " km/h"`,`${n}Speed`),F(`${n}.Pace & " min/km"`,`${n}Pace`),
-      F(`${n}.OVERALL.GapTop`,`${n}GapTime`));
+      F(`${n}.TEXT`,n),F(`${n}.TOD`,`${n}TOD`));
+    if(showPace) fields.push(F(`${n}.Speed & " km/h"`,`${n}Speed`),F(`${n}.Pace & " min/km"`,`${n}Pace`));
+    fields.push(F(`${n}.OVERALL.GapTop`,`${n}GapTime`));
   });
   fields.push(
     F('[Finish.Distance / 1000] & " KM"',"FinishDistance"),
     F('if([Finish.OVERALL] > 0;[Finish.OVERALL] & "/" & [Finish.OVERALL.max];"NA")',"FinishRank"),
     F('if([Finish.CHIP.TEXT] > 0 ;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Finish"),
-    F("FINISH.TOD","FinishTOD"),F('Finish.Speed & " km/h"',"FinishSpeed"),
-    F('Finish.Pace & " min/km"',"FinishPace"),F("Finish.OVERALL.GapTop","FinishGaptime"));
+    F("FINISH.TOD","FinishTOD"));
+  if(showPace) fields.push(F('Finish.Speed & " km/h"',"FinishSpeed"),F('Finish.Pace & " min/km"',"FinishPace"));
+  fields.push(F("Finish.OVERALL.GapTop","FinishGaptime"));
   const shell=listShell(`${folder}|${c.name}_ResultsUpload`,"Results [Contest.Name]",
     fields,[lvsOrder("STATUS"),lvsOrder("OverallRank",0,2)],
     [lvsFlt("CONTEST","=",String(c.id))]);
@@ -1986,7 +2031,8 @@ function buildBunchMovementLvs(c){
     F("Start.TOD","Start TOD")];
   inSp.forEach(s=>fields.push(F(`${s.name}.TOD`,`${s.name} (${distanceLabelKm(+s.dist/1000)})`)));
   fields.push(
-    F("Finish.TOD","Finish TOD",{dynFmt:`if([Finish.Positive];"${FMT.FIN.replace('BG(#F0FFF4);','')}";"")` }),
+    F("Finish.TOD","Finish TOD",{dynFmt:`if([Finish.Positive];"${FMT.FIN.replace('BG(#F0FFF4);','')}";"")` }));
+  if(c.sportType!=="fitness") fields.push(
     F('[PACE] & " /km"',"Pace",
       {dynFmt:`if([SPEED]>16;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.DNF}";""))` }),
     F('[SPEED] & " km/h"',"Speed",{align:2,
@@ -2054,15 +2100,20 @@ function buildDsqLvs(c){
     ? inSp.map(s=>`[${s.name}.Positive]=0`).join(' OR ')
     : '0=1';
 
-  // Row turns amber if any leg speed exceeds 30 km/h (= 2:00/km pace — physically impossible
-  // to sustain over any meaningful distance, flags transport-assisted cheating)
+  // Row turns amber if any leg speed exceeds the contest's leg-speed threshold (physically
+  // impossible to sustain over any meaningful distance, flags transport-assisted cheating).
+  // Fitness contests have no meaningful running speed (legSpeedThreshold is null) — check disabled.
+  const speedCheckOn = c.legSpeedThreshold!=null;
+  const threshold = c.legSpeedThreshold;
   const suspConds=[];
-  for(let i=1;i<allSp.length;i++){
-    const curr=allSp[i], prev=allSp[i-1];
-    const legKm=parseFloat(((curr.dist-prev.dist)/1000).toFixed(3));
-    if(legKm<0.3) continue;
-    const guard=`[${curr.name}.Positive] AND [${prev.name}.Positive] AND [${curr.name}.TOD.DECIMAL]>[${prev.name}.TOD.DECIMAL]`;
-    suspConds.push(`(${guard} AND ${legKm}*3600/([${curr.name}.TOD.DECIMAL]-[${prev.name}.TOD.DECIMAL])>30)`);
+  if(speedCheckOn){
+    for(let i=1;i<allSp.length;i++){
+      const curr=allSp[i], prev=allSp[i-1];
+      const legKm=parseFloat(((curr.dist-prev.dist)/1000).toFixed(3));
+      if(legKm<0.3) continue;
+      const guard=`[${curr.name}.Positive] AND [${prev.name}.Positive] AND [${curr.name}.TOD.DECIMAL]>[${prev.name}.TOD.DECIMAL]`;
+      suspConds.push(`(${guard} AND ${legKm}*3600/([${curr.name}.TOD.DECIMAL]-[${prev.name}.TOD.DECIMAL])>${threshold})`);
+    }
   }
   const suspCond=suspConds.length ? suspConds.join(' OR ') : '0=1';
   const rowFmt=`if(${missingCond};"${RED}";if(${suspCond};"${AMBER}";""))`;
@@ -2070,9 +2121,9 @@ function buildDsqLvs(c){
   const fields=[
     F("BIB","Bib",{bold:true}), F("FLNAME","Name"),
     F("MaleFemale","Gender"), F("AGEGROUP1","Age Group"),
-    F("Finish.GUN","Gun Time"), F("Finish.TEXT","Chip Time"),
-    F('[PACE] & " /km"',"Overall Pace")
+    F("Finish.GUN","Gun Time"), F("Finish.TEXT","Chip Time")
   ];
+  if(speedCheckOn) fields.push(F('[PACE] & " /km"',"Overall Pace"));
 
   // Per-leg: intermediate split TOD + leg speed for every consecutive pair
   for(let i=1;i<allSp.length;i++){
@@ -2087,15 +2138,16 @@ function buildDsqLvs(c){
       }));
     }
 
-    // Leg speed column (km/h) — only if leg is long enough to be meaningful
-    if(legKm>=0.3){
+    // Leg speed column (km/h) — only if leg is long enough to be meaningful, and the
+    // contest actually has a speed threshold to interpret it against
+    if(speedCheckOn && legKm>=0.3){
       const guard=`[${curr.name}.Positive] AND [${prev.name}.Positive] AND [${curr.name}.TOD.DECIMAL]>[${prev.name}.TOD.DECIMAL]`;
       const speedVal=`${legKm}*3600/([${curr.name}.TOD.DECIMAL]-[${prev.name}.TOD.DECIMAL])`;
       const speedExpr=`if(${guard};round(${speedVal};1) & " km/h";"?")`;
       const legLabel=isFinish
         ?`→Fin (${legKm}km)`
         :`→${distanceLabelKm(curr.dist/1000)} (${legKm}km)`;
-      const legDynFmt=`if([${curr.name}.Positive]=0;"${RED}";if(${guard} AND ${speedVal}>30;"${AMBER}";""))`;
+      const legDynFmt=`if([${curr.name}.Positive]=0;"${RED}";if(${guard} AND ${speedVal}>${threshold};"${AMBER}";""))`;
       fields.push(F(speedExpr, legLabel, {dynFmt:legDynFmt, align:2}));
     }
   }
@@ -2105,7 +2157,7 @@ function buildDsqLvs(c){
 
   return listShell(
     `06-Exceptions|DSQ_${c.name}`,
-    `DSQ Review — ${c.name} | Red=missing split  Amber=leg >30 km/h`,
+    `DSQ Review — ${c.name} | Red=missing split${speedCheckOn?`  Amber=leg >${threshold} km/h`:""}`,
     fields,
     [lvsOrder("Finish.GUN")],
     [lvsFlt("FINISHED","=","1"),lvsFlt("STATUS","=","0"),lvsFlt("CONTEST","=",String(c.id))],
@@ -2125,10 +2177,10 @@ function buildFinalResultsLvs(c){
     F("AGEGROUP1","Age Group"),F("CLUB","Club"),
     F("Finish.GUN","Gun Time"),
     F('if([Finish.CHIP.TEXT] > 0;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip Time",
-      {bold:true,dynFmt:`if([STATUS]=0 AND [Finish.CHIP.TEXT]>0;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([STATUS]=3;"${FMT.DNF}";if([STATUS]=4;"${FMT.DNS}";if([STATUS]=2;"${FMT.DSQ}";""))))` }),
-    F('[PACE] & " /km"',"Pace",
-      {dynFmt:`if([SPEED]>16;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.DNF}";""))` }),
-    F("Start.TOD","Start TOD")];
+      {bold:true,dynFmt:`if([STATUS]=0 AND [Finish.CHIP.TEXT]>0;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([STATUS]=3;"${FMT.DNF}";if([STATUS]=4;"${FMT.DNS}";if([STATUS]=2;"${FMT.DSQ}";""))))` })];
+  if(c.sportType!=="fitness") fields.push(F('[PACE] & " /km"',"Pace",
+      {dynFmt:`if([SPEED]>16;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.DNF}";""))` }));
+  fields.push(F("Start.TOD","Start TOD"));
   inSp.forEach(s=>{
     fields.push(F(`${s.name}.TEXT`,s.name,
       {dynFmt:`if([${s.name}.Positive]=0;"${FMT.RED}";"")`}));
@@ -3573,7 +3625,7 @@ function seedContestsFromStartlist(){
   });
   return Object.entries(byNum).map(([id,v])=>({
     id:+id, name:v.display||("Contest "+id),
-    distLabel:"", splits:[], ageGroups:[], _count:v.count
+    distLabel:"", splits:[], ageGroups:[], sportType:"running", legSpeedThreshold:30, _count:v.count
   })).sort((a,b)=>a.id-b.id);
 }
 
@@ -3585,13 +3637,17 @@ function enterSplitsStage(){
     if(seeded.length){
       // merge: keep splits/age groups already configured for same contest id
       const old=Object.fromEntries(state.lvs.contests.map(c=>[c.id,c]));
-      seeded.forEach(c=>{ if(old[c.id]) { c.splits=old[c.id].splits; c.distLabel=old[c.id].distLabel||c.distLabel; c.ageGroups=old[c.id].ageGroups||[]; }});
+      seeded.forEach(c=>{ if(old[c.id]) {
+        c.splits=old[c.id].splits; c.distLabel=old[c.id].distLabel||c.distLabel; c.ageGroups=old[c.id].ageGroups||[];
+        c.sportType=old[c.id].sportType||c.sportType;
+        c.legSpeedThreshold=old[c.id].legSpeedThreshold ?? c.legSpeedThreshold;
+      }});
       state.lvs.contests=seeded;
       state.lvs.seededFrom=sig;
     }
   }
   if(state.lvs.contests.length===0)
-    state.lvs.contests=[{id:1,name:"Contest 1",distLabel:"",splits:[],ageGroups:[]}];
+    state.lvs.contests=[{id:1,name:"Contest 1",distLabel:"",splits:[],ageGroups:[],sportType:"running",legSpeedThreshold:30}];
   state.lvs.cur=Math.min(state.lvs.cur,state.lvs.contests.length-1);
   renderLvsContests();
 }
@@ -3608,13 +3664,16 @@ function renderLvsContests(){
   sel.value=state.lvs.cur;
   const c=curContest();
   $("#cName").value=c.name; $("#cDist").value=c.distLabel;
+  $("#cSport").value=c.sportType||"running";
+  $("#cDistWrap").classList.toggle("hidden", c.sportType==="fitness");
   $("#cInfo").classList.toggle("hidden", !c._count);
   if(c._count) $("#cInfo").innerHTML=
     `Seeded from your startlist mapping — <b>${c._count}</b> participants in contest <b>${c.id}</b>.`;
   // prefill auto-gen total from name
   const g=guessDistanceM(c.name);
-  if(g && !c.splits.length) $("#agTotal").value=g;
+  if(g && !c.splits.length && c.sportType!=="fitness") $("#agTotal").value=g;
   $("#splitsFor").textContent=`${c.id} · ${c.name}`;
+  renderSplitsForm();
   renderSplitTable();
   renderAgeGroups();
   updateBar();
@@ -3690,6 +3749,16 @@ $("#eventDate").addEventListener("change",()=>{ if(state.step===7) renderAgeGrou
 $("#cSel").onchange=()=>{state.lvs.cur=+$("#cSel").value; renderLvsContests();};
 $("#cName").oninput=()=>{curContest().name=$("#cName").value; refreshCSelLabels(); renderExportersPreview();};
 $("#cDist").oninput=()=>{curContest().distLabel=$("#cDist").value; renderExportersPreview();};
+$("#cSport").onchange=()=>{
+  const c=curContest(), prev=c.sportType;
+  c.sportType=$("#cSport").value;
+  if(c.sportType==="fitness") c.legSpeedThreshold=null;
+  else if(prev==="fitness") c.legSpeedThreshold = c.sportType==="cycling"?60:30;
+  $("#cDistWrap").classList.toggle("hidden", c.sportType==="fitness");
+  renderSplitsForm();
+  renderSplitTable();
+  renderSplitIssues();
+};
 function refreshCSelLabels(){
   [...$("#cSel").options].forEach((o,i)=>{
     const c=state.lvs.contests[i];
@@ -3699,7 +3768,7 @@ function refreshCSelLabels(){
 }
 $("#cAdd").onclick=()=>{
   const maxId=Math.max(0,...state.lvs.contests.map(c=>c.id));
-  state.lvs.contests.push({id:maxId+1,name:"Contest "+(maxId+1),distLabel:"",splits:[],ageGroups:[]});
+  state.lvs.contests.push({id:maxId+1,name:"Contest "+(maxId+1),distLabel:"",splits:[],ageGroups:[],sportType:"running",legSpeedThreshold:30});
   state.lvs.cur=state.lvs.contests.length-1; renderLvsContests();
 };
 $("#cDel").onclick=()=>{
@@ -3709,17 +3778,34 @@ $("#cDel").onclick=()=>{
   state.lvs.cur=0; renderLvsContests();
 };
 
+function renderSplitsForm(){
+  const c=curContest(), isFit=c.sportType==="fitness";
+  $("#agRunForm").classList.toggle("hidden", isFit);
+  $("#agFitForm").classList.toggle("hidden", !isFit);
+  if(!isFit) $("#agLegSpeed").value = c.legSpeedThreshold ?? (c.sportType==="cycling"?60:30);
+}
+$("#agLegSpeed").oninput=()=>{ curContest().legSpeedThreshold=+$("#agLegSpeed").value||0; renderSplitIssues(); };
+
 $("#agGen").onclick=()=>{
   const c=curContest();
   try{
-    const tps=$("#agTPs").value.split(",").map(s=>s.trim()).filter(Boolean);
-    const first=$("#agFirst").value.trim()===""?null:+$("#agFirst").value;
-    const sp=autoGenSplits(+$("#agTotal").value,+$("#agInt").value,tps,
-      $("#agSF").value.trim()||"START/FINISH",+$("#agMin").value,first);
+    let sp;
+    if(c.sportType==="fitness"){
+      const stations=$("#agStations").value.split("\n").map(s=>s.trim()).filter(Boolean);
+      sp=autoGenFitnessSplits(stations,+$("#agGapM").value,
+        $("#agSF").value.trim()||"START/FINISH",+$("#agMin").value);
+    } else {
+      const tps=$("#agTPs").value.split(",").map(s=>s.trim()).filter(Boolean);
+      const first=$("#agFirst").value.trim()===""?null:+$("#agFirst").value;
+      sp=autoGenSplits(+$("#agTotal").value,+$("#agInt").value,tps,
+        $("#agSF").value.trim()||"START/FINISH",+$("#agMin").value,first);
+    }
     if(c.splits.length && !confirm(`Replace the ${c.splits.length} existing splits of "${c.name}"?`))return;
     c.splits=sp;
-    if(!c.distLabel) c.distLabel=distanceLabelKm(+$("#agTotal").value/1000).replace(" KM","K");
-    $("#cDist").value=c.distLabel;
+    if(c.sportType!=="fitness"){
+      if(!c.distLabel) c.distLabel=distanceLabelKm(+$("#agTotal").value/1000).replace(" KM","K");
+      $("#cDist").value=c.distLabel;
+    }
     c.splits.forEach(s=>ensureTimingPoint(s.tp));
     renderSplitTable(); updateBar();
   }catch(err){ alert(err); }
@@ -3728,15 +3814,22 @@ $("#spClear").onclick=()=>{ if(confirm("Clear all splits for this contest?")){cu
 $("#spAdd").onclick=()=>{
   const c=curContest();
   const last=c.splits[c.splits.length-1];
-  c.splits.push({name:"Split"+c.splits.length,tp:"CP1",dist:last?+last.dist:0,
-    tmin:120,tmax:0,tmode:-3,sport:100,label:"",backup:"",backupOffset:0});
-  ensureTimingPoint("CP1");
+  if(c.sportType==="fitness"){
+    c.splits.push({name:"New Station",tp:"New Station",dist:last?+last.dist:0,
+      tmin:120,tmax:0,tmode:-3,sport:100,label:"New Station",backup:"",backupOffset:0});
+    ensureTimingPoint("New Station");
+  } else {
+    c.splits.push({name:"Split"+c.splits.length,tp:"CP1",dist:last?+last.dist:0,
+      tmin:120,tmax:0,tmode:-3,sport:100,label:"",backup:"",backupOffset:0});
+    ensureTimingPoint("CP1");
+  }
   renderSplitTable(); updateBar();
 };
 
 let _dragSrcIdx=null; // tracks the row being dragged for DnD reorder
 
-function renumberSplits(splits){
+function renumberSplits(splits, sportType){
+  if(sportType==="fitness") return; // station identity must survive reorder — never auto-renumber
   let n=1;
   splits.forEach(s=>{
     const low=s.name.trim().toLowerCase();
@@ -3775,7 +3868,7 @@ function renderSplitTable(){
       const inp=document.createElement("input");
       inp.type=type; inp.value=s[key]; inp.style.width=w;
       inp.oninput=()=>{ s[key]=type==="number"?+inp.value:inp.value;
-        if(key==="dist"&&!["start","finish"].includes(s.name.toLowerCase()))
+        if(key==="dist"&&c.sportType!=="fitness"&&!["start","finish"].includes(s.name.toLowerCase()))
           s.label=distanceLabelKm((+inp.value||0)/1000);
         renderSplitIssues(); updateBar(); };
       td.appendChild(inp); return td;
@@ -3803,13 +3896,18 @@ function renderSplitTable(){
       ins.onclick=()=>{
         const prev=c.splits[i], next=c.splits[i+1];
         const midDist=next?Math.round((prev.dist+next.dist)/2):prev.dist+500;
-        const tps=$("#agTPs").value.split(",").map(x=>x.trim()).filter(Boolean);
-        const tp=tps.length?tps[0]:"CP1";
+        let name,tp,label;
+        if(c.sportType==="fitness"){
+          name="New Station"; tp="New Station"; label="New Station";
+        } else {
+          const tps=$("#agTPs").value.split(",").map(x=>x.trim()).filter(Boolean);
+          tp=tps.length?tps[0]:"CP1"; name="NewSplit"; label=distanceLabelKm(midDist/1000);
+        }
         c.splits.splice(i+1,0,{
-          name:"NewSplit",tp,dist:midDist,tmin:prev.tmin||120,
-          tmax:0,tmode:-3,sport:100,label:distanceLabelKm(midDist/1000),backup:"",backupOffset:0
+          name,tp,dist:midDist,tmin:prev.tmin||120,
+          tmax:0,tmode:-3,sport:100,label,backup:"",backupOffset:0
         });
-        renumberSplits(c.splits);
+        renumberSplits(c.splits, c.sportType);
         ensureTimingPoint(tp);
         renderSplitTable(); updateBar();
       };
@@ -3848,7 +3946,7 @@ function renderSplitTable(){
       // After removal, if src < dest the dest index has already shifted down by 1,
       // but splice(i, 0, moved) naturally handles both directions correctly.
       c.splits.splice(src<i?i-1:i,0,moved);
-      renumberSplits(c.splits);
+      renumberSplits(c.splits, c.sportType);
       renderSplitTable(); updateBar();
     };
 

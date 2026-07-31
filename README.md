@@ -95,6 +95,29 @@ The RR14 StartList Builder helps race organizers prepare their participant data 
 3. Select output lists to include
 4. Download complete RR14 Event Pack (ZIP)
 
+#### Sport Type
+
+Each contest has its own **Sport type** (set on the Contests card): Running,
+Cycling, or Fitness. It controls how that contest's splits are configured
+and which downstream checks/columns apply:
+
+- **Running / Cycling** — the Splits card shows the distance-based auto-gen
+  form (Total distance, Interval, First split at, cycled Timing Points).
+  The DSQ Review list flags a leg amber when its average speed exceeds a
+  configurable threshold (default 30 km/h for Running, 60 km/h for
+  Cycling) — a signal for transport-assisted cheating. Pace/Speed columns
+  appear on the Results Upload, Bunch Movement & Pacing, DSQ Review, and
+  Final Results lists.
+- **Fitness** — the Splits card instead shows a **Stations** list (one
+  station name per line, in course order) plus a single **Distance between
+  stations** value, generating a Start → station → station → … → Finish
+  chain with each station as its own named split and timing point (e.g.
+  `Farmer's Carry`). The "Distance label" field is hidden (a Fitness
+  contest doesn't have one). Because elapsed time on a station leg is
+  mostly exercise rather than running, the leg-speed cheating check and all
+  Pace/Speed columns are disabled/hidden for Fitness contests — only the
+  missing-split check still applies.
+
 ### Step 8: Timing Point Mapping
 1. Link splits to timing points
 2. Review recce sheet for field teams
