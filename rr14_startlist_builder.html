@@ -178,6 +178,13 @@ td.mono,.mono{font-family:var(--mono)}
 .chip.info{background:rgba(63,169,245,.16);color:var(--sky)}
 .chip.ok{background:rgba(199,204,0,.16);color:var(--lime)}
 
+/* timing-point selector chips (Step 7 — pick which registered TPs get cycled) */
+.tp-chip{display:inline-block;cursor:pointer;background:var(--ink);
+  border:1px solid var(--line);color:var(--dim);border-radius:20px;
+  padding:6px 14px;font-size:13px;font-weight:600;margin:0 6px 6px 0;min-height:32px}
+.tp-chip:hover{border-color:var(--lime)}
+.tp-chip.on{background:rgba(199,204,0,.16);border-color:var(--lime);color:var(--lime)}
+
 /* Split table — drag-to-reorder & insert-in-middle */
 #splitTable tr[draggable=true]{cursor:default;transition:opacity .1s}
 #splitTable tr.sp-dragging{opacity:.35}
@@ -303,7 +310,7 @@ ul.tight li{margin-bottom:3px}
     <div class="rail-section-label">Race Results</div>
     <div class="stage" data-step="6">Timing Points</div>
     <div class="stage" data-step="7">Splits &amp; output lists</div>
-    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.5</b></div>
+    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.6</b></div>
   </nav>
 
   <main class="main">
@@ -532,14 +539,18 @@ ul.tight li{margin-bottom:3px}
       <div class="card">
         <h3>Splits for <span id="splitsFor" style="color:var(--text)">—</span></h3>
         <div class="row" id="agCommonForm" style="margin-bottom:12px;row-gap:10px">
-          <div><label class="f">Start/Finish TP</label><input id="agSF" style="width:130px" value="START/FINISH"></div>
+          <div><label class="f">Start/Finish TP</label><input id="agSF" list="tpNamesList" style="width:130px" value="START/FINISH"></div>
           <div><label class="f">TimeMin (s)</label><input type="number" id="agMin" style="width:80px" value="120"></div>
         </div>
         <div class="row" id="agRunForm" style="margin-bottom:12px;row-gap:10px">
           <div><label class="f">Total distance (m)</label><input type="number" id="agTotal" style="width:110px" value="10000"></div>
           <div><label class="f">Interval (m)</label><input type="number" id="agInt" style="width:90px" value="500"></div>
           <div><label class="f">First split at (m)</label><input type="number" id="agFirst" style="width:110px" placeholder="interval ÷ 2"></div>
-          <div><label class="f">Timing points (cycled)</label><input id="agTPs" style="width:120px" value="CP1,CP2"></div>
+          <div style="flex-basis:100%">
+            <label class="f">Timing points (cycled)</label>
+            <input id="agTPs" list="tpNamesList" style="width:220px" value="CP1,CP2" placeholder="e.g. CP1, CP2">
+            <div id="agTPChips" style="margin-top:6px"></div>
+          </div>
           <div><label class="f">Suspicious leg speed (km/h)</label><input type="number" id="agLegSpeed" style="width:100px" value="30"></div>
         </div>
         <div class="row" id="agFitForm" style="margin-bottom:12px;row-gap:10px">
@@ -3472,7 +3483,43 @@ function syncTimingPointsFromSplits(){
 function refreshTPDatalist(){
   const dl=$("#tpNamesList"); if(!dl) return;
   dl.innerHTML=state.timingPoints.map(t=>`<option value="${esc(t.name)}">`).join("");
+  renderTPChips();
 }
+
+// ---- Timing-point selector chips (Step 7) ----
+// Toggle buttons, one per registered timing point. Clicking a chip adds/removes that TP to
+// the comma-separated "Timing points (cycled)" field, so splits auto-generated from it always
+// reference registry names (no typos, no accidental duplicate TPs). The text field stays the
+// source of truth and also accepts free typing via the tpNamesList datalist.
+function agTPsList(){ return $("#agTPs").value.split(",").map(s=>s.trim()).filter(Boolean); }
+function setAGTPs(list){ $("#agTPs").value=list.join(", "); }
+function renderTPChips(){
+  const wrap=$("#agTPChips"); if(!wrap) return;
+  const cur=agTPsList().map(tpKey);
+  const tps=state.timingPoints;
+  if(!tps.length){
+    wrap.innerHTML=`<div class="note" style="margin:6px 0 0">No timing points yet — add them in the <b>Timing Points</b> step, or type names here and they auto-register when you Generate.</div>`;
+    return;
+  }
+  wrap.innerHTML="";
+  tps.forEach(t=>{
+    const b=document.createElement("button");
+    b.type="button";
+    b.className="tp-chip"+(cur.includes(tpKey(t.name))?" on":"");
+    b.textContent=t.name;
+    b.title="Click to include/exclude this timing point in the generated splits";
+    b.onclick=()=>{
+      const list=agTPsList();
+      const key=tpKey(t.name);
+      const i=list.findIndex(x=>tpKey(x)===key);
+      if(i>=0) list.splice(i,1); else list.push(t.name);
+      setAGTPs(list);
+      renderTPChips();
+    };
+    wrap.appendChild(b);
+  });
+}
+$("#agTPs").oninput=()=>renderTPChips();
 
 function parseCoordsFromText(text){
   const s=String(text||"").trim();
@@ -3643,6 +3690,7 @@ function enterSplitsStage(){
   if(state.lvs.contests.length===0)
     state.lvs.contests=[{id:1,name:"Contest 1",distLabel:"",splits:[],ageGroups:[],sportType:"running",legSpeedThreshold:30}];
   state.lvs.cur=Math.min(state.lvs.cur,state.lvs.contests.length-1);
+  refreshTPDatalist();
   renderLvsContests();
 }
 
