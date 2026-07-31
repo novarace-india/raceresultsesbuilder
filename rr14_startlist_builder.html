@@ -31,7 +31,7 @@
   7. Download the complete RR14 event pack as a ZIP
   
   AUTHOR: NovaRace India
-  VERSION: 1.2
+  VERSION: 1.7
   
   DEPENDENCIES:
   - SheetJS (xlsx.full.min.js) for Excel/CSV reading
@@ -310,7 +310,7 @@ ul.tight li{margin-bottom:3px}
     <div class="rail-section-label">Race Results</div>
     <div class="stage" data-step="6">Timing Points</div>
     <div class="stage" data-step="7">Splits &amp; output lists</div>
-    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.6</b></div>
+    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.7</b></div>
   </nav>
 
   <main class="main">
@@ -665,7 +665,7 @@ ul.tight li{margin-bottom:3px}
             </label>
             <label class="list-item" style="cursor:default">
               <input type="checkbox" checked disabled title="Always included — required by Live Leaderboard, Podiums &amp; LED Presenter">
-              <div class="list-info"><span class="list-num">— · SYSTEM</span><span class="list-name">Special Rankings <span class="list-tag">always on</span></span><span class="list-desc">OverallRank, GenderRank, AGRank + one live rank per intermediate split. Powers Live Leaderboard, Podiums &amp; LED Presenter ranks. Bundled as <code>Rankings.lvs</code> (ZIP root) — not optional since other lists depend on it.</span></div>
+              <div class="list-info"><span class="list-num">— · SYSTEM</span><span class="list-name">Special Rankings <span class="list-tag">always on</span></span><span class="list-desc">OverallRank, GenderRank, AgeGroupRank1 + BibContestRank (representative-row helper). Powers Live Leaderboard, Podiums, Statistics &amp; LED Presenter ranks. Bundled as <code>Rankings.lvs</code> (ZIP root) — not optional since other lists depend on it.</span></div>
             </label>
           </div>
         </div>
@@ -678,7 +678,7 @@ ul.tight li{margin-bottom:3px}
             </label>
           </div>
           <div class="note" style="margin-top:6px;font-size:11px">
-            Rankings.lvs (OverallRank, GenderRank, AGRank, LiveRank per split) and template lists are <b>always</b> included in the ZIP.
+            Rankings.lvs (OverallRank, GenderRank, AgeGroupRank1, BibContestRank) and template lists are <b>always</b> included in the ZIP.
           </div>
         </div>
       </div>
@@ -1761,7 +1761,7 @@ function buildAgeGroupPodiumLvs(depth=3){
 // One printable list per contest covering ALL configured age categories of that contest —
 // replaces the old one-list-per-age-group fan-out. Groups by AGEGROUP1 with a page break
 // before each bracket (PageBreak=1) so every age category prints on its own page within the
-// single list, ranked within the group via AgeGroupRank1 (from the AGRank ranking).
+// single list, ranked within the group via AgeGroupRank1 (from the AgeGroupRank1 ranking).
 function buildAgeGroupPodiumForContestLvs(c,depth=3){
   const PODIUM=`if([AgeGroupRank1]=1;"${FMT.GOLD};BBC(#D4AC0D);BBW(2)";if([AgeGroupRank1]=2;"${FMT.SILVER};${FMT.SEP}";if([AgeGroupRank1]=3;"${FMT.BRONZE};BBC(#CD853F);BBW(1)";"")))`;
   return listShell(`04-Podium|${c.name}_AgeGroup_Podium`,
@@ -1810,72 +1810,20 @@ function buildUserDefinedFieldsLvs(){
   // Uses OrderPos>0 which is 0 when the split doesn't exist for the current contest
   const contestSplitCountExpr = Array.from({length:100},(_,i)=>`if([Split${i+1}.OrderPos]>0;1;0)`).join('+');
 
+  // Only fields actually referenced by the generated lists / templates are emitted.
   return [
-    // --- Name / identity display ---
+    // --- Name / identity display (used by Live Progress Bar, Live Data Presenter, Top5) ---
     f("DisplayName","trim(CorrectSpelling([FIRSTNAME]) & \" \" & Ucase([LASTNAME]))"),
-    f("DisplayNameShort","#[CorrectSpelling(left([FIRSTNAME];1) & \".\")] [Ucase([LASTNAME])]"),
-    f("NameWithBIB","[BIB] & \" | \" & [DisplayName]"),
-    f("ClubOrCity","if([CLUB]<>\"\";[CLUB];if([CITY]<>\"\";[CITY];\"\")))"),
 
-    // --- Gender ---
-    f("GenderMF","translate([SEX];\"F\";\"M\")"),
+    // --- Gender (used by Master Startlist, Live Leaderboard, Final Results, Top5) ---
     f("MaleFemale","translate([SEX];\"Female\";\"Male\")"),
-
-    // --- Status helpers ---
-    f("OrStatus(x)","choose([STATUS]+1;[x];\"a.k.\";\"DSQ\";\"DNF\";\"DNS\";\"n.a.\")"),
-    f("WithStatus(x)","choose([STATUS]+1;[x];\"a.k.\";\"DSQ\";\"DNF\";\"DNS\";\"n.a.\")"),
-    f("TimeOrStatus","choose([STATUS]+1;[TIME];\"a.k.\";\"DSQ\";\"DNF\";\"DNS\";\"n.a.\")"),
-    f("SplitStatus","if([STATUS]=4;\"DNS\";if([STATUS]=3;\"DNF\";if([STATUS]=2;\"DSQ\";if([FINISHED]=1;\"Finished\";if([STARTED]=0;\"Not Started\";\"On course @ \" & [{LastSplit}.LABEL])))))"),
-
-    // --- Boolean / value guards ---
-    f("YesNo(x)","if([x];\"Yes\";\"No\")"),
-    f("ifPositive(x)","if([x]>0;[x])"),
-    f("ifPositiveElse(x;y)","if([x]>0;[x];[y])"),
-    f("ifPositiveElseHigh(x)","if([x]>0;[x];9999999)"),
-    f("isPositiveElseZero(x)","if([x]>0;[x];0)"),
-
-    // --- Rank / gap display ---
-    f("DisplayRank(x)","if([x]>0;[x] & \".\")"),
-    f("PlusMinus(x)","if([x]<>0;format([x];\"+s\");[x])"),
-    f("PlacesGained(RankBefore;RankAfter)","if([RankAfter]>0 AND [RankBefore]>0;[RankBefore]-[RankAfter])"),
-    f("UpDownSame(x)","if([x]<>\"\";switch([x]<0;\"[img:arrows_Down.png|height:1rem]\";[x]>0;\"[img:arrows_Up.png|height:1rem]\";[x]=0;\"[img:arrows_Same.png|height:1rem]\"))"),
-    f("FetchDivisionRank(x)","switch([x]=[Split1.OrderPos];[Split1DivisionRank];[x]=[Split2.OrderPos];[Split2DivisionRank];[x]=[Split3.OrderPos];[Split3DivisionRank];[x]=[Split4.OrderPos];[Split4DivisionRank];[x]=[Split5.OrderPos];[Split5DivisionRank];[x]=[Split6.OrderPos];[Split6DivisionRank];[x]=[Split7.OrderPos];[Split7DivisionRank];[x]=[Split8.OrderPos];[Split8DivisionRank];[x]=[Split9.OrderPos];[Split9DivisionRank];[x]=[Split10.OrderPos];[Split10DivisionRank];[x]=[Spotter.OrderPos];[SpotterDivisionRank];[x]=[Finish.OrderPos];[DivisionRank])"),
-
-    // --- Utilities ---
-    f("LeadingZeros(FieldName;FieldLength)","if(len([FieldName])>=[FieldLength];[FieldName];string([FieldLength]-len([FieldName]);\"0\") & [FieldName])"),
-
-    // --- Event / organiser ---
-    f("EventContactAddress","#[EVENT.OrganiserCompanyName]<br>[EVENT.OrganiserAddress]<br>[EVENT.OrganiserCityZIP]"),
 
     // --- Multilingual labels (referenced by Course Dashboard template footer) ---
     f("OutputTimerFooter","\"{EN:Timing, scoring and data processing: \" & [EVENT.TimingCompany] & \"|DE:Zeitmessung, Auswertung und Datenverarbeitung: \" & [EVENT.TimingCompany] & \"|FR:Chronométrage, classement, traitement des données: \" & [EVENT.TimingCompany] & \"}\""),
     f("ExpectedToFinish","\"{EN:participants expected to finish|DE:Teilnehmer erwartet im Ziel|FR:concurrents attendus à l'arrivée}\""),
 
-    // --- Live prediction ---
-    f("DisplayETA","if([Finish.PREDICTED.DECIMAL]>0;[Finish.PREDICTED] & \" @ \" & format([Finish.PREDICTED.TOD.DECIMAL];\"%h:mm\"))"),
-
-    // --- Media / results page ---
-    f("PicturesIcon","if([EVENT.PicturesOnline]=1;\"[img:pictures.png|height:1rem]\")"),
-    f("PicturesLink","\"https://www.pictures-platform/\" & [EVENT.PicturesEventID] & \"/?bib=\" & [BIB]"),
-    f("VideoIcon","if([EVENT.VideoOnline]=1;\"[img:video.png|height:1rem]\")"),
-    f("VideoOffset","format(val([Finish.TOD.ROUNDED]-timefromstring([EVENT.VideoStartTime])-30);\"s\")"),
-    f("VideoLink","#https://www.youtube.com/watch?v=[EVENT.VideoCode]&t=[VideoOffset]s"),
-
-    // --- Finisher SMS template ---
-    f("FinisherSMS","\"Dear \" & [FLNAME] & \", Congratulations on completing \" & [EVENT.NAME] & \" - \" & [CONTEST.NAME] & \" in \" & [Finish.CHIP] & \". \" & [EVENT.TimingCompany]"),
-
-    // --- Nation flag ---
+    // --- Nation flag (used by Live Data Presenter) ---
     f("CustomFlag","if([NATION.IOCNAME]<>\"\";\"[img:https://timit.pro/events/graphics/flags/png/\" & lCase([NATION.ALPHA2]) & \"_black.png]\")"),
-
-    // --- Finish Display Screen (FDS) fields ---
-    f("FDS_Name","removeaccents(if(len([DisplayName])<=16;[DisplayName];[DisplayNameShort]))"),
-    f("FDS_Bib","[BIB]"),
-    f("FDS_StartTime","format(T0+1;\"%hh:mm:ss\")"),
-    f("FDS_FinishTime","[TIME]"),
-    // Live fields — {LastSplit} is an RR14 runtime variable resolving to the last detected timing point
-    f("FDS_CLOCK_Run","format([{LastSplit}.GUN.DECIMAL];\"hh:mm:ss\")"),
-    f("FDS_CLOCK_Speed","[{LastSplit}.SPEED] & \" km/h\""),
-    f("FDS_KM","[{LastSplit}.LABEL]"),
 
     // --- Contest / split counting (required by Course Dashboard MultiplierField logic) ---
     f("ContestHasStart","if([Start.OrderPos]>0;1;0)"),
@@ -2246,7 +2194,7 @@ function fmtStatusRow(){
 /* ============================================================
    SPECIAL RANKINGS  (Rankings.lvs)
    ============================================================ */
-function buildRankingsLvs(contests){
+function buildRankingsLvs(){
   let nextId=1;
   const R=(name,filter,group,sort)=>({
     ID:nextId++, Name:name, UseTies:false, Filter:filter,
@@ -2259,24 +2207,15 @@ function buildRankingsLvs(contests){
   // Finish-line rankings — one definition covers ALL contests via Group
   out.push(R("OverallRank","FINISHED",["CONTEST"],["STATUS","DECIMALTIME"]));
   out.push(R("GenderRank","FINISHED",["CONTEST","SEX"],["STATUS","DECIMALTIME"]));
-  out.push(R("AGRank","FINISHED",["CONTEST","SEX","AGEGROUP1.NAME"],["STATUS","DECIMALTIME"]));
+  out.push(R("AgeGroupRank1","FINISHED",["CONTEST","SEX","AGEGROUP1.NAME"],["STATUS","DECIMALTIME"]));
 
-  // Live split rankings — one per intermediate split per contest
-  contests.forEach(c=>{
-    if(c.splits.length<2||validateContestSplits(c).length) return;
-    const base=splitIdBase(c);
-    intermediateSplits(c).forEach(s=>{
-      const idx=c.splits.indexOf(s);  // position in full array → determines ID
-      const sid=base+idx;
-      const sn=s.name.replace(/[^A-Za-z0-9]/g,"_");
-      out.push(R(
-        `LiveRank_${sn}_C${c.id}`,
-        `Time${sid}.Positive`,
-        ["CONTEST","SEX"],
-        [`Time${sid}.Decimal`]
-      ));
-    });
-  });
+  // BibContestRank — ranks participants within each contest by BIB so that the
+  // row with the lowest BIB in a contest is always rank 1. Lists that need a
+  // single "representative row per contest" (Participant Statistics, Age Group
+  // Statistics, Course Dashboard, Timing Point Read Stats) filter on
+  // BibContestRank=1 to get exactly that row.
+  out.push(R("BibContestRank","CONTEST>0",["CONTEST"],["BIB"]));
+
   return out;
 }
 
@@ -2614,17 +2553,19 @@ STEP 3a — IMPORT AGE GROUPS  (AgeGroups/ folder, if present)
            matching file for that contest.
   ✓ Brackets are calculated as of this pack's Event date. Re-download the
     pack if you change the Event date after configuring age groups.
-  ✓ Populates AGEGROUP1 / AgeGroupRank1 — required by AGRank (Step 5),
-    the age-category Live Leaderboard / Podium files, and Age Group
-    Statistics.
+  ✓ Populates AGEGROUP1 / AgeGroupRank1 — required by the AgeGroupRank1
+    ranking (Step 5), the age-category Live Leaderboard / Podium files, and
+    Age Group Statistics.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 STEP 4 — IMPORT USER DEFINED FIELDS  (UserDefinedFields.lvs)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   File: UserDefinedFields.lvs (root of ZIP)
   In RR14: User Defined Fields → Import → select UserDefinedFields.lvs
-  ✓ These fields (DisplayName, MaleFemale, SplitStatus, FDS_*, etc.)
-    are used by all output lists and the presenter templates.
+  ✓ These fields (DisplayName, MaleFemale, CustomFlag, OutputTimerFooter,
+    ExpectedToFinish, ContestHasStart/Spotter, ContestNumberOfSplits,
+    ContestTotalNumberOfSplits) are used by the output lists and templates.
+    Only fields the generated lists actually reference are emitted.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 STEP 5 — IMPORT SPECIAL RANKINGS  (Rankings.lvs)
@@ -2632,11 +2573,11 @@ STEP 5 — IMPORT SPECIAL RANKINGS  (Rankings.lvs)
   File: Rankings.lvs (root of ZIP)
   In RR14: Special Rankings → Import → select Rankings.lvs
   Rankings defined:
-    • OverallRank  — overall finish rank per contest
-    • GenderRank   — rank within gender per contest (used by Top5 presenter)
-    • AGRank       — rank within age group per contest
-    • LiveRank_*   — one live ranking per intermediate split per contest
-                     (powers the Live Data Presenter in real time)
+    • OverallRank     — overall finish rank per contest
+    • GenderRank      — rank within gender per contest (used by Top5 presenter)
+    • AgeGroupRank1   — rank within age group per contest
+    • BibContestRank  — BIB rank within contest; rank 1 = representative row
+                        (used by Statistics / Dashboard / Read Stats lists)
   ✓ After import, confirm all ranking names appear in the Special Rankings list.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -2708,8 +2649,9 @@ STEP 9 — IMPORT PRESENTERS  (Presenters/ folder)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 TIPS
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  • GenderRank, OverallRank, AGRank fields are available in all lists once
-    Rankings.lvs is imported. They auto-update as results come in.
+  • GenderRank, OverallRank, AgeGroupRank1, BibContestRank fields are
+    available in all lists once Rankings.lvs is imported. They auto-update as
+    results come in.
   • The Presenter CSS can be customised in RR14 (Presenter → Edit → CSS tab).
     Primary colour: #004F98, background: #0F1D30, accent: #ADD8E6.
   • For multi-day events: set the Day field on each contest in RR14 after import.
@@ -4062,8 +4004,8 @@ $("#zipBtn").onclick=async ()=>{
   zip.file("AdditionalFields.lvs",JSON.stringify(afDataForZip,null,2)); count++;
   // UserDefinedFields.lvs — always included
   zip.file("UserDefinedFields.lvs",JSON.stringify(buildUserDefinedFieldsLvs(),null,2)); count++;
-  // Rankings.lvs — always included (OverallRank, GenderRank, AGRank + per-split live ranks)
-  zip.file("Rankings.lvs",JSON.stringify(buildRankingsLvs(state.lvs.contests),null,2)); count++;
+  // Rankings.lvs — always included (OverallRank, GenderRank, AgeGroupRank1, BibContestRank)
+  zip.file("Rankings.lvs",JSON.stringify(buildRankingsLvs(),null,2)); count++;
   // Exporters.txt — SMS/WhatsApp finisher-notification exporter definitions, one pair per
   // contest with valid splits configured (skipped if none are configured yet)
   if(exportableContests(state.lvs.contests).length){
