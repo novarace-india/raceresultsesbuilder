@@ -331,7 +331,7 @@ ul.tight li{margin-bottom:3px}
     <div class="stage" data-step="6">Timing Points</div>
     <div class="stage" data-step="7">Splits &amp; output lists</div>
     <div class="stage" data-step="8">Timing Point Mapping</div>
-    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.2</b></div>
+    <div class="railfoot">Data stays in this browser.<br>Nothing is uploaded anywhere.<br><b>v1.3</b></div>
   </nav>
 
   <main class="main">
@@ -436,6 +436,7 @@ ul.tight li{margin-bottom:3px}
       <div class="card">
         <div class="row" style="margin-bottom:12px">
           <h3 style="margin:0">Issues</h3><div class="grow"></div>
+          <button class="btn ghost" id="errCsvBtn" style="font-size:12px;padding:8px 12px;min-height:40px">⬇ Download errors as CSV</button>
           <select id="issueFilter">
             <option value="all">All severities</option>
             <option value="error">Errors only</option>
@@ -3351,6 +3352,24 @@ function renderIssues(){
     `<tr><td colspan="6" style="color:var(--dim)">…and ${list.length-shown.length} more (full log goes into the ImportNotes sheet).</td></tr>`);
 }
 
+function csvCell(v){
+  const s=String(v??"");
+  return /[",\r\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s;
+}
+function errorsToCsv(issues){
+  const rows=[["Severity","Row","Bib","Name","Field","Problem"]];
+  issues.forEach(i=>rows.push([i.sev,i.row,i.bib??"",i.name??"",i.field,i.msg]));
+  return rows.map(r=>r.map(csvCell).join(",")).join("\r\n");
+}
+$("#errCsvBtn").onclick=()=>{
+  const errors=state.processed?state.processed.issues.filter(i=>i.sev==="error"):[];
+  if(!errors.length){ alert("No errors to download — the participant list is clean."); return; }
+  const blob=new Blob(["\ufeff"+errorsToCsv(errors)],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download="ErrorParticipants.csv"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+
 /* ---------- step 5: export ---------- */
 function renderExport(){
   const {out,issues,extras}=state.processed;
@@ -3451,31 +3470,42 @@ $("#skipToSplits").onclick=e=>{e.preventDefault(); state.maxStep=Math.max(state.
 let _tpSeq=1;
 function tpUid(){ return "tp"+(_tpSeq++); }
 
+// Timing point names are compared trimmed and case-insensitively, so a checkpoint
+// created in Step 6 always lines up with splits that reference it in Step 7 —
+// regardless of extra spaces or letter case.
+function tpNorm(n){ return String(n||"").trim(); }
+function tpKey(n){ return tpNorm(n).toLowerCase(); }
+function tpMatches(a,b){ return tpKey(a)===tpKey(b); }
+
 function splitsForTP(tpName){
-  const name=String(tpName||"").trim();
+  const name=tpKey(tpName);
   const out=[];
   if(!name) return out;
   state.lvs.contests.forEach(c=>c.splits.forEach((s,idx)=>{
-    if(String(s.tp||"").trim()===name) out.push({contest:c,split:s,idx});
+    if(tpKey(s.tp)===name) out.push({contest:c,split:s,idx});
   }));
   return out;
 }
 
+// Returns the canonical (existing) name when a case-insensitive match already
+// exists, otherwise registers the new point and returns its name. Never duplicates.
 function ensureTimingPoint(name){
-  const n=String(name||"").trim();
-  if(!n) return;
-  if(!state.timingPoints.some(t=>t.name===n))
-    state.timingPoints.push({id:tpUid(),name:n,description:"",lat:null,lon:null,accuracy:null,capturedAt:null});
+  const n=tpNorm(name);
+  if(!n) return "";
+  const found=state.timingPoints.find(t=>tpKey(t.name)===tpKey(n));
+  if(found) return found.name;
+  state.timingPoints.push({id:tpUid(),name:n,description:"",lat:null,lon:null,accuracy:null,capturedAt:null});
+  return n;
 }
 
 function syncTimingPointsFromSplits(){
-  const known=new Set(state.timingPoints.map(t=>t.name));
+  const known=new Set(state.timingPoints.map(t=>tpKey(t.name)));
   let added=0;
   state.lvs.contests.forEach(c=>c.splits.forEach(s=>{
-    const n=String(s.tp||"").trim();
-    if(n && !known.has(n)){
+    const n=tpNorm(s.tp);
+    if(n && !known.has(tpKey(n))){
       state.timingPoints.push({id:tpUid(),name:n,description:"",lat:null,lon:null,accuracy:null,capturedAt:null});
-      known.add(n); added++;
+      known.add(tpKey(n)); added++;
     }
   }));
   return added;
@@ -3562,9 +3592,14 @@ function renderTimingPoints(){
     // deferred: replacing this input's own container inside its change/blur handler
     // throws "node moved in a blur event handler" in Chromium if done synchronously
     const i=+el.dataset.i, old=state.timingPoints[i].name, nn=el.value.trim()||old;
-    if(nn!==old){
-      state.lvs.contests.forEach(c=>c.splits.forEach(s=>{ if(String(s.tp||"").trim()===old) s.tp=nn; }));
-      state.timingPoints[i].name=nn;
+    if(tpKey(nn)!==tpKey(old)){
+      const clash=state.timingPoints.find((t,j)=>j!==i&&tpKey(t.name)===tpKey(nn));
+      if(clash){
+        alert(`"${nn}" is already used by another timing point. Every checkpoint needs a unique name so splits link to the right card in the mapping.`);
+      } else {
+        state.lvs.contests.forEach(c=>c.splits.forEach(s=>{ if(tpKey(s.tp)===tpKey(old)) s.tp=nn; }));
+        state.timingPoints[i].name=nn;
+      }
     }
     setTimeout(renderTimingPoints,0);
   });
@@ -3593,7 +3628,8 @@ function renderTimingPoints(){
   });
 }
 $("#tpAdd").onclick=()=>{
-  state.timingPoints.push({id:tpUid(),name:"TP"+(state.timingPoints.length+1),description:"",lat:null,lon:null,accuracy:null,capturedAt:null});
+  let n=1; while(state.timingPoints.some(t=>tpKey(t.name)===tpKey("TP"+n))) n++;
+  state.timingPoints.push({id:tpUid(),name:"TP"+n,description:"",lat:null,lon:null,accuracy:null,capturedAt:null});
   renderTimingPoints();
 };
 $("#tpImport").onclick=()=>{
@@ -3882,7 +3918,7 @@ function renderSplitTable(){
     tpInp.setAttribute("list","tpNamesList");
     tpInp.placeholder="e.g. CP1";
     tpInp.oninput=()=>{ s.tp=tpInp.value; renderSplitIssues(); updateBar(); };
-    tpInp.onchange=()=>{ ensureTimingPoint(s.tp); refreshTPDatalist(); };
+    tpInp.onchange=()=>{ s.tp=ensureTimingPoint(s.tp); refreshTPDatalist(); renderSplitIssues(); };
     tdTP.appendChild(tpInp); tr.appendChild(tdTP);
     tr.appendChild(mk("dist","number","100px"));
     tr.appendChild(mk("tmin","number","80px"));
@@ -4021,9 +4057,9 @@ function renderTPMapping(){
       :`<span class="tpm-gps-missing">📍 No GPS captured yet — add it in the Timing Points step</span>`;
     const contestBlocks=state.lvs.contests.map((c,ci)=>{
       if(!c.splits.length) return `<div class="tpm-contest empty"><span>${esc(c.name)}</span><span class="tpm-note">no splits configured</span></div>`;
-      const linkedNames=c.splits.filter(s=>String(s.tp||"").trim()===t.name.trim()).map(s=>s.name);
+      const linkedNames=c.splits.filter(s=>tpMatches(s.tp,t.name)).map(s=>s.name);
       const chips=c.splits.map((s,si)=>{
-        const on=String(s.tp||"").trim()===t.name.trim();
+        const on=tpMatches(s.tp,t.name);
         return `<button type="button" class="tpm-chip ${on?"on":""}" data-t="${ti}" data-c="${ci}" data-s="${si}">${esc(s.name)}</button>`;
       }).join("");
       const badgeText = linkedNames.length ? esc(linkedNames.join(", ")) : "tap to link";
@@ -4050,7 +4086,7 @@ function renderTPMapping(){
     btn.onclick=()=>{
       const ti=+btn.dataset.t, ci=+btn.dataset.c, si=+btn.dataset.s;
       const t=state.timingPoints[ti], s=state.lvs.contests[ci].splits[si];
-      const isOn=String(s.tp||"").trim()===t.name.trim();
+      const isOn=tpMatches(s.tp,t.name);
       s.tp=isOn?"":t.name;
       refreshTPDatalist();
       renderTPMapping();
