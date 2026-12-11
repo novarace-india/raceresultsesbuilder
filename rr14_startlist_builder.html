@@ -3899,6 +3899,8 @@ function parseSesEvent(db,fileName){
 
   const counts={};
   if(sesHas(db,"participants")) sesRows(db,"select Contest c,count(*) n from participants group by Contest").forEach(r=>counts[r.c]=r.n);
+  const ruleCounts={};
+  if(sesHas(db,"rawdatarules")) sesRows(db,"select ContestID c,count(*) n from rawdatarules group by ContestID").forEach(r=>ruleCounts[r.c]=r.n);
   const splitRows=sesHas(db,"splits")?sesRows(db,"select * from splits order by Contest,OrderPos,ID"):[];
   const agRows=sesHas(db,"agegroups")
     ?sesRows(db,"select * from agegroups order by Contest,OrderPos,ID").filter(r=>(+r.AGSet||1)===1):[];
@@ -3922,7 +3924,7 @@ function parseSesEvent(db,fileName){
     const lengthM=sesMeters(r.Length,r.LengthUnit);
     return {id,name:String(r.Name||("Contest "+id)),
       distLabel:String(r.NameShort||"")||(lengthM?distanceLabelM(Math.round(lengthM)):""),
-      splits,ageGroups,sportType:"running",legSpeedThreshold:30,_count:counts[id]||0,_ses:true,
+      splits,ageGroups,sportType:"running",legSpeedThreshold:30,_count:counts[id]||0,_ses:true,specialRules:ruleCounts[id]||0,
       gun:(+r.Start||0)>0?(+r.Start)/SES_FIXED+(+r.Day||0)*86400:0};
   });
 
@@ -5174,7 +5176,7 @@ function assemblePack(zip,opts={}){
     const s=safe(c.name);
     // Splits LVS — only generate when splits are valid; errors are shown in the UI panel
     const cSplitErrs=validateContestSplits(c);
-    if(!ses && c.splits.length>=2 && !cSplitErrs.length && !idErrs.length){
+    if(!ses && isTimed(c) && c.splits.length>=2 && !cSplitErrs.length && !idErrs.length){
       zip.folder("Splits").file(`Splits_${s}.lvs`,J(buildSplitsLvs(c,splitIdBase(c)))); count++;
     }
     // AgeGroups.lvs — plain semicolon-delimited import (not JSON), one file per contest,
@@ -5328,6 +5330,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
   const db=new SQL.Database(bytes);
   const done={lists:0,replaced:0,kept:0,rankings:0,agFilter:false,udfs:0,fields:0,notes:[],presenterNames:[]};
   const writtenSettings=new Set(), touchedRankings=new Set(), newFieldIds=new Set(), bkIds=new Set();
+  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set();
   try{
     db.run("BEGIN");
     const one=(sql,p)=>{ const st=db.prepare(sql); try{ st.bind(p||[]); return st.step()?st.getAsObject():null; } finally{ st.free(); } };
@@ -5414,6 +5417,61 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       m.backup.rules.forEach(r=>insertRow("rawdatarules",r));
       done.backupResults=m.backup.results.length; done.backupRules=m.backup.rules.length; done.backupReplaced=old.length;
     }
+    // not-timed contests: remove their splits, their raw-data rules, and the special results only they used
+    const off=(state.lvs?.contests||[]).filter(c=>c.timed===false).map(c=>+c.id);
+    if(off.length){
+      const q=(sql,p)=>{ const r=db.exec(sql,p||[])[0]; return r?r.values.map(v=>Object.fromEntries(r.columns.map((c,i)=>[c,v[i]]))):[]; };
+      const has=t=>!!one("SELECT name FROM sqlite_master WHERE type='table' AND name=?",[t]);
+      const offL=off.join(",");
+      if(has("splits")) q(`SELECT ID FROM splits WHERE Contest IN (${offL})`).forEach(r=>dropSplitIds.add(+r.ID));
+      if(has("rawdatarules")&&has("results")){
+        const rules=q("SELECT ID,ResultID,ContestID,Min,Max,Ref FROM rawdatarules");
+        const offSet=new Set(off);
+        rules.filter(r=>offSet.has(+r.ContestID)).forEach(r=>dropRuleIds.add(+r.ID));
+        // A special result goes when only not-timed contests use it: every raw-data rule it has is for one of
+        // them, or it is a formula built only from such results (e.g. TMax(201;212) over relay zones).
+        // Anything still used by a kept result, split or rule stays, together with what it needs.
+        const res=q("SELECT ID,Name,Formula,GroupName FROM results").filter(r=>String(r.GroupName||"")!==BK_GROUP);
+        const byId=new Map(res.map(r=>[+r.ID,r]));
+        const reEsc=t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+        const named=res.filter(r=>String(r.Name||"").length>1).map(r=>[+r.ID,new RegExp(`(^|[^\\w])${reEsc(String(r.Name))}(?![\\w])`,"i")]);
+        const refs=(txt,bare)=>{ const out=new Set(); txt=String(txt||""); if(!txt) return out;
+          for(const m of txt.matchAll(/\bT(\d+)\b/gi)) out.add(+m[1]);
+          for(const m of txt.matchAll(/\bT[A-Za-z]+\(([\d\s;]+)\)/g)){   // TMax(201;212): every result from 201 to 212
+            const n=m[1].split(";").map(x=>x.trim()).filter(Boolean).map(Number);
+            if(n.length===2&&n[1]>n[0]&&n[1]-n[0]<1000) for(let i=n[0];i<=n[1];i++) out.add(i); else n.forEach(x=>out.add(x)); }
+          if(bare) for(const m of txt.matchAll(/(^|[^\w.])(\d+)(?![\w.])/g)) out.add(+m[2]);
+          named.forEach(([id,re])=>{ if(re.test(txt)) out.add(id); });
+          return new Set([...out].filter(id=>byId.has(id))); };
+        const rulesOf=id=>rules.filter(x=>+x.ResultID===id);
+        const cand=new Set(res.filter(r=>{ const rr=rulesOf(+r.ID); return rr.length&&rr.every(x=>offSet.has(+x.ContestID)); }).map(r=>+r.ID));
+        for(let grew=true;grew;){ grew=false;
+          res.forEach(r=>{ const id=+r.ID; if(cand.has(id)||rulesOf(id).length) return;
+            const f=refs(r.Formula); f.delete(id); if(f.size&&[...f].every(x=>cand.has(x))){ cand.add(id); grew=true; } }); }
+        const keptSplitText=has("splits")?q(`SELECT TimingPoint,Backup FROM splits WHERE Contest NOT IN (${offL})`).map(r=>`${r.TimingPoint||""} ${r.Backup||""}`).join("\n"):"";
+        const rescued=[];
+        for(let shrank=true;shrank;){ shrank=false;
+          const need=new Set(refs(keptSplitText,true));
+          res.forEach(r=>{ const id=+r.ID; if(cand.has(id)) return;
+            refs(r.Formula).forEach(x=>need.add(x));
+            rulesOf(id).filter(x=>!offSet.has(+x.ContestID)||rescued.includes(id)).forEach(x=>[+x.Min,+x.Max,+x.Ref].forEach(v=>need.add(v))); });
+          [...cand].forEach(id=>{ if(need.has(id)){ cand.delete(id); rescued.push(id); shrank=true; } });
+        }
+        rescued.filter(id=>!cand.has(id)).forEach(id=>done.notes.push(`Special result "${byId.get(id).Name}" belongs to a not-timed contest but is still used by a timed one, so it was kept.`));
+        cand.forEach(id=>dropResIds.add(id));
+        // results still in the file keep the rules they need: a rescued result keeps all its rules
+        rescued.forEach(id=>rulesOf(id).forEach(x=>dropRuleIds.delete(+x.ID)));
+        rules.filter(x=>dropResIds.has(+x.ResultID)).forEach(x=>dropRuleIds.add(+x.ID));
+      }
+      if(dropSplitIds.size) db.run(`DELETE FROM splits WHERE ID IN (${[...dropSplitIds].join(",")})`);
+      if(dropRuleIds.size) db.run(`DELETE FROM rawdatarules WHERE ID IN (${[...dropRuleIds].join(",")})`);
+      if(dropResIds.size){
+        const L=[...dropResIds].join(",");
+        db.run(`DELETE FROM results WHERE ID IN (${L})`);
+        ["times","overwriteValues"].forEach(t=>{ if(has(t)) db.run(`DELETE FROM "${t}" WHERE ResultID IN (${L})`); });
+      }
+      done.cleanedContests=off.length; done.droppedSplits=dropSplitIds.size; done.droppedRules=dropRuleIds.size; done.droppedResults=dropResIds.size;
+    }
     db.run("COMMIT");
   }catch(e){ try{ db.run("ROLLBACK"); }catch(_){} db.close(); throw e; }
   const out=db.export(); db.close();
@@ -5427,8 +5485,10 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       if(t==="settings") skip=r=>writtenSettings.has(String(r.Name).toLowerCase());
       if(t==="rankings") skip=r=>touchedRankings.has(r.ID);
       if(t==="customFields") skip=r=>newFieldIds.has(r.ID);
-      if(t==="results") skip=r=>bkIds.has(+r.ID);
-      if(t==="rawdatarules") skip=r=>bkIds.has(+r.ResultID);
+      if(t==="results") skip=r=>bkIds.has(+r.ID)||dropResIds.has(+r.ID);
+      if(t==="rawdatarules") skip=r=>bkIds.has(+r.ResultID)||dropRuleIds.has(+r.ID);
+      if(t==="splits") skip=r=>dropSplitIds.has(+r.ID);
+      if(t==="times"||t==="overwriteValues") skip=r=>dropResIds.has(+r.ResultID);
       if(tableSnapshot(a,t,skip)!==tableSnapshot(b,t,skip)) problems.push(t);
     });
     lists.forEach(o=>{
@@ -5462,6 +5522,7 @@ $("#sesWriteBtn").onclick=async()=>{
       (done.fields?`• ${done.fields} additional field(s) added\n`:"")+
       (done.presenters?`• ${done.presenters} LED presenter(s) added: ${done.presenterNames.join(", ")}\n`:"")+
       (done.backupResults?`• ${done.backupResults/2} raw-read backups per split added as special results (IDs ${m.backup.base}+, group "${BK_GROUP}")${done.backupReplaced?`, replacing ${done.backupReplaced/2} from an earlier run`:""}\n`:"")+
+      (done.cleanedContests?`• Not-timed contests cleaned: ${done.droppedSplits} split(s), ${done.droppedResults} special result(s), ${done.droppedRules} raw-data rule(s) removed\n`:"")+
       (done.notes.length?"\n"+done.notes.join("\n")+"\n":"")+
       `\nChecked: everything else in the file is unchanged.\n\nClose the event in RR14 before opening this copy. Keep your original file as a backup.`);
   }catch(e){
@@ -5845,7 +5906,7 @@ gotoStep(1);
     $e("ezEventMeta").textContent=[s.eventDate||"no event date set",
       `${s.contests.length} contest${s.contests.length===1?"":"s"}`,`${s.participants} participants`,
       `${s.lists.size} lists already in the file`].join(" · ");
-    s.contests.forEach(c=>{ if(c.timed===undefined) c.timed=c.splits.length>=2; });
+    s.contests.forEach(c=>{ if(c.timed===undefined) c.timed=c.splits.length>=2||c.specialRules>0; });
     renderBibs();
     // podium: default to what the file already does; a custom rule is kept unless changed
     const f=s.rankings.get("agegrouprank1"), excl=f!=null&&/genderrank\]?\s*>\s*\d/i.test(f);
@@ -5865,6 +5926,7 @@ gotoStep(1);
       const km=(c.splits.find(x=>/^finish$/i.test(x.name.trim()))?.dist||0)/1000;
       const meta=[km?`${+km.toFixed(2)} km`:c.distLabel, `${c.splits.length} splits`].filter(Boolean).join(" · ")+"\n"+[`${c._count} runners`, c.gun?`gun ${fmtSec(c.gun)}`:""].filter(Boolean).join(" · ");
       if(c.timed!==false) sesContestWarnings(c).forEach(w=>warn.push(`${c.name}: ${w}`));
+      else if(c.splits.length||c.specialRules) warn.push(`${c.name} is not timed: its ${[c.splits.length?`${c.splits.length} split${c.splits.length===1?"":"s"}`:"",c.specialRules?`${c.specialRules} special-result rule${c.specialRules===1?"":"s"}`:""].filter(Boolean).join(" and ")} will be removed from the copy.`);
       return `<label class="bib ${c.timed===false?"off":""}"><input type="checkbox" data-i="${i}" ${c.timed===false?"":"checked"}>
         <div class="no">${esc(String(c.id))}</div><div class="nm">${esc(c.name)}</div><div class="meta">${esc(meta)}</div>
         <span class="tag">${c.timed===false?"Not timed":"Timed"}</span></label>`;
@@ -5905,9 +5967,11 @@ gotoStep(1);
       const tiles=[[done.lists,"lists written",`${added} new · ${done.replaced} updated from an earlier build · ${timer} in 00-Timer`],
         [done.kept,"of your lists kept","same name as a new one: yours wins"],[(done.backupResults||0)/2,"backup results","raw chip read per split"],
         [done.udfs,"formula fields","TM_… fields the lists use"],[done.presenters||0,"LED presenters",(done.presenterNames||[]).join(", ")],
-        [done.rankings+(done.fields||0),"rankings & fields added",done.agFilter?"age-group rule set to your answer":""]];
+        [done.rankings+(done.fields||0),"rankings & fields added",done.agFilter?"age-group rule set to your answer":""],
+        [(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0),"items removed",`not-timed contests: ${done.droppedSplits||0} splits · ${done.droppedResults||0} special results · ${done.droppedRules||0} rules`]];
       $e("ezResult").innerHTML=tiles.filter(t=>t[0]>0||t[1]==="lists written").map(([n,l,sub])=>`<div><b>${n}</b>${esc(l)}<br><span>${esc(sub)}</span></div>`).join("");
-      $e("ezChecked").textContent="Every participant, raw read, time, split, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(done.agFilter?", and the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
+      const cleaned=(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0);
+      $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
       show(3);
     }catch(e){
       fail("ezErr2",(e?.message||String(e)).replace(/^Error:\s*/,""));
