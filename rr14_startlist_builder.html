@@ -3156,13 +3156,14 @@ function exporterPrefix(c){
 }
 function contestExporterRows(c){
   const threshold=c.splits.length-1;
-  const prefix=exporterPrefix(c);
-  const cond=ch=>`Contest = ${c.id} AND Finish.Splitcount > ${threshold} AND FINISHER_${ch}_SENT = FALSE`;
+  const prefix=exporterPrefix(c), last=lastSplitName(c);
+  const cond=ch=>`Contest = ${c.id} AND ${last}.Splitcount > ${threshold} AND FINISHER_${ch}_SENT = FALSE`;
   return [
     {name:`${prefix}_SMS_FINISHER`, condition:cond("SMS")},
     {name:`${prefix}_WHATSAPP_FINISHER`, condition:cond("WHATSAPP")}
   ];
 }
+function lastSplitName(c){ return String(c.splits[c.splits.length-1]?.name||"Finish").trim()||"Finish"; }
 function exportableContests(contests){
   return contests.filter(c=>c.splits && c.splits.length>=2 && !validateContestSplits(c).length);
 }
@@ -3192,7 +3193,7 @@ function buildExportersTxt(contests){
     return lines.join("\n");
   }
   valid.forEach(c=>{
-    lines.push(`— Contest ${c.id} · ${c.name} (${c.splits.length} splits, threshold ${c.splits.length-1}) —`);
+    lines.push(`— Contest ${c.id} · ${c.name} (${c.splits.length} splits, last is ${lastSplitName(c)}, threshold ${c.splits.length-1}) —`);
     contestExporterRows(c).forEach(r=>lines.push(`${r.name}\t${r.condition}`));
     lines.push("");
   });
@@ -5322,6 +5323,67 @@ function tableSnapshot(db,table,skip){
   return out.join("\n");
 }
 
+/* Finisher SMS / WhatsApp exporters already in the event (System → Interfaces → Exporter).
+   Each one must name its own contest, wait for that contest's LAST split, and need every timing split of
+   that contest crossed: <last>.Splitcount > (timing splits − 1). Its *_SENT guard must match its channel.
+   - timed contest: the condition and trigger split are rewritten to the contest's own splits
+   - timed contest with no exporter for a channel: reported (not added)
+   - not-timed contest: its finisher exporters are removed (it has no splits left to finish on)
+   Exporters that are not finisher exporters (no ".Splitcount" in the condition) are not touched. */
+function exporterChannel(name,filter){
+  const n=String(name).toUpperCase(), f=String(filter).toUpperCase();
+  if(/WHATSAPP|BADGE|\bWA\b/.test(n)) return "WA";
+  if(/SMS/.test(n)) return "SMS";
+  return /FINISHER_SMS_SENT/.test(f)?"SMS":/FINISHER_(WHATSAPP|BADGE)_SENT/.test(f)?"WA":"";
+}
+function fixFinisherExporters(db,one,insertRow,done,touched){
+  if(!one("SELECT name FROM sqlite_master WHERE type='table' AND name='exporters'")) return;
+  const r0=db.exec("SELECT * FROM exporters ORDER BY OrderPos,ID")[0]; if(!r0) return;
+  const rows=r0.values.map(v=>Object.fromEntries(r0.columns.map((c,i)=>[c,v[i]])));
+  const SC=/\[?([A-Za-z_][\w]*)\.Splitcount\]?\s*(>\s*=|>=|>|=)\s*(\d+)/i;
+  const fin=rows.filter(e=>SC.test(String(e.Filter||"")));
+  if(!fin.length) return;
+  const fields=new Set((db.exec("SELECT Name FROM customFields")[0]?.values||[]).map(v=>String(v[0]).toUpperCase()));
+  const waFlag=fields.has("FINISHER_WHATSAPP_SENT")?"FINISHER_WHATSAPP_SENT":fields.has("FINISHER_BADGE_SENT")?"FINISHER_BADGE_SENT":"FINISHER_WHATSAPP_SENT";
+  const contests=state.lvs?.contests||[], byId=new Map(contests.map(c=>[+c.id,c]));
+  const ok=c=>c&&c.timed!==false&&c.splits.length>=2;
+  const log=done.exporters={fixed:[],added:[],removed:[],ok:0,skipped:[],missing:[]};
+  const condFor=(e,c,ch)=>{
+    let f=String(e.Filter||"").replace(SC,`${lastSplitName(c)}.Splitcount > ${c.splits.length-1}`);
+    f=f.replace(/\bContest\s*=\s*\d+/i,`Contest = ${c.id}`);
+    const want=ch==="SMS"?"FINISHER_SMS_SENT":ch==="WA"?(/FINISHER_(WHATSAPP|BADGE)_SENT/i.test(f)?f.match(/FINISHER_(WHATSAPP|BADGE)_SENT/i)[0].toUpperCase():waFlag):"";
+    if(want) f=f.replace(/FINISHER_\w+?_SENT/i,want);
+    return f;
+  };
+  const covered=new Set();
+  fin.forEach(e=>{
+    const f=String(e.Filter||""), ids=[...f.matchAll(/\bContest\s*=\s*(\d+)/gi)].map(m=>+m[1]);
+    if(ids.length!==1){ log.skipped.push(`${e.Name}: condition covers ${ids.length?"several contests":"no single contest"} — left as it is`); return; }
+    const c=byId.get(ids[0]), ch=exporterChannel(e.Name,f);
+    if(!c){ log.skipped.push(`${e.Name}: contest ${ids[0]} is not in this event — left as it is`); return; }
+    if(!ok(c)){
+      if(c.timed===false){ db.run("DELETE FROM exporters WHERE ID=?",[e.ID]); touched.add(+e.ID); log.removed.push(`${e.Name} (${c.name} is not timed)`); }
+      else log.skipped.push(`${e.Name}: ${c.name} has fewer than 2 splits — left as it is`);
+      return;
+    }
+    covered.add(`${c.id}|${ch}`);
+    const nf=condFor(e,c,ch), last=lastSplitName(c);
+    const nt=String(e.TriggerSplit||"")?last:String(e.TriggerSplit||"");
+    if(nf!==String(e.Filter||"")||nt!==String(e.TriggerSplit||"")){
+      db.run("UPDATE exporters SET Filter=?, TriggerSplit=? WHERE ID=?",[nf,nt,e.ID]); touched.add(+e.ID);
+      log.fixed.push({name:e.Name,before:f,after:nf,trigger:nt!==String(e.TriggerSplit||"")?`${e.TriggerSplit} → ${nt}`:""});
+    } else log.ok++;
+  });
+  // timed contests with no exporter for a channel the event uses: reported, not added — a new exporter would
+  // start messaging runners who may not be meant to get one (e.g. a FREE category)
+  ["SMS","WA"].forEach(ch=>{
+    const tpl=fin.find(e=>exporterChannel(e.Name,e.Filter)===ch); if(!tpl) return;
+    contests.filter(ok).forEach(c=>{
+      if(!covered.has(`${c.id}|${ch}`)) log.missing.push(`${c.name} has no ${ch==="SMS"?"SMS":"WhatsApp"} finisher exporter. If its runners should get one, copy ${tpl.Name} in RaceResult and use: Contest = ${c.id} AND ${lastSplitName(c)}.Splitcount > ${c.splits.length-1}`);
+    });
+  });
+}
+
 function writeEventFile(SQL,bytes,m,files,keepMine){
   const lists=[];
   files.filter(f=>/\.lvs$/i.test(f.path)&&typeof f.content==="string").forEach(f=>{
@@ -5330,7 +5392,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
   const db=new SQL.Database(bytes);
   const done={lists:0,replaced:0,kept:0,rankings:0,agFilter:false,udfs:0,fields:0,notes:[],presenterNames:[]};
   const writtenSettings=new Set(), touchedRankings=new Set(), newFieldIds=new Set(), bkIds=new Set();
-  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set();
+  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set(), touchedExporters=new Set();
   try{
     db.run("BEGIN");
     const one=(sql,p)=>{ const st=db.prepare(sql); try{ st.bind(p||[]); return st.step()?st.getAsObject():null; } finally{ st.free(); } };
@@ -5472,6 +5534,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       }
       done.cleanedContests=off.length; done.droppedSplits=dropSplitIds.size; done.droppedRules=dropRuleIds.size; done.droppedResults=dropResIds.size;
     }
+    fixFinisherExporters(db,one,insertRow,done,touchedExporters);
     db.run("COMMIT");
   }catch(e){ try{ db.run("ROLLBACK"); }catch(_){} db.close(); throw e; }
   const out=db.export(); db.close();
@@ -5488,6 +5551,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       if(t==="results") skip=r=>bkIds.has(+r.ID)||dropResIds.has(+r.ID);
       if(t==="rawdatarules") skip=r=>bkIds.has(+r.ResultID)||dropRuleIds.has(+r.ID);
       if(t==="splits") skip=r=>dropSplitIds.has(+r.ID);
+      if(t==="exporters") skip=r=>touchedExporters.has(+r.ID);
       if(t==="times"||t==="overwriteValues") skip=r=>dropResIds.has(+r.ResultID);
       if(tableSnapshot(a,t,skip)!==tableSnapshot(b,t,skip)) problems.push(t);
     });
@@ -5522,6 +5586,7 @@ $("#sesWriteBtn").onclick=async()=>{
       (done.fields?`• ${done.fields} additional field(s) added\n`:"")+
       (done.presenters?`• ${done.presenters} LED presenter(s) added: ${done.presenterNames.join(", ")}\n`:"")+
       (done.backupResults?`• ${done.backupResults/2} raw-read backups per split added as special results (IDs ${m.backup.base}+, group "${BK_GROUP}")${done.backupReplaced?`, replacing ${done.backupReplaced/2} from an earlier run`:""}\n`:"")+
+      (done.exporters?`• Finisher SMS/WhatsApp exporters: ${done.exporters.fixed.length} corrected, ${done.exporters.added.length} added, ${done.exporters.removed.length} removed, ${done.exporters.ok} already right\n`+done.exporters.fixed.map(x=>`   ${x.name}: ${x.after}${x.trigger?` (trigger split ${x.trigger})`:""}\n`).join("")+done.exporters.missing.map(x=>`   ${x}\n`).join(""):"")+
       (done.cleanedContests?`• Not-timed contests cleaned: ${done.droppedSplits} split(s), ${done.droppedResults} special result(s), ${done.droppedRules} raw-data rule(s) removed\n`:"")+
       (done.notes.length?"\n"+done.notes.join("\n")+"\n":"")+
       `\nChecked: everything else in the file is unchanged.\n\nClose the event in RR14 before opening this copy. Keep your original file as a backup.`);
@@ -5712,6 +5777,10 @@ gotoStep(1);
   #easy .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:16px}
   #easy .q p{margin:2px 0 14px;color:var(--mute);font-size:15px}
   #easy .hint{font-size:14px;color:var(--mute)}
+  #easy .exp h4{font:700 15px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.08em;text-transform:uppercase;margin:18px 0 6px}
+  #easy .exp ul{margin:0;padding-left:18px;font-size:14px;line-height:1.55}
+  #easy .exp li{margin:6px 0;overflow-wrap:anywhere}
+  #easy .exp s{color:var(--mute);font:12px "JetBrains Mono",monospace}
   #easy code,#easy .mono{font-family:"JetBrains Mono",monospace;font-size:.86em;background:#E4E8EC;color:var(--ink);padding:1px 6px;border-radius:4px}
 
   #easy .drop{display:block;border:2px dashed #AEB7C0;border-radius:14px;background:var(--card);padding:54px 20px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
@@ -5849,6 +5918,7 @@ gotoStep(1);
       <div class="panel">
         <h2>Checked against your file</h2>
         <p class="hint" style="margin:4px 0 0" id="ezChecked"></p>
+        <div class="exp" id="ezExporters"></div>
       </div>
       <div class="panel">
         <h2>Next, in RaceResult</h2>
@@ -5906,7 +5976,7 @@ gotoStep(1);
     $e("ezEventMeta").textContent=[s.eventDate||"no event date set",
       `${s.contests.length} contest${s.contests.length===1?"":"s"}`,`${s.participants} participants`,
       `${s.lists.size} lists already in the file`].join(" · ");
-    s.contests.forEach(c=>{ if(c.timed===undefined) c.timed=c.splits.length>=2||c.specialRules>0; });
+    s.contests.forEach(c=>{ if(c.timed===undefined) c.timed=!/non[\s_-]*timed|un[\s_-]*timed|not[\s_-]*timed/i.test(c.name)&&(c.splits.length>=2||c.specialRules>0); });
     renderBibs();
     // podium: default to what the file already does; a custom rule is kept unless changed
     const f=s.rankings.get("agegrouprank1"), excl=f!=null&&/genderrank\]?\s*>\s*\d/i.test(f);
@@ -5968,10 +6038,19 @@ gotoStep(1);
         [done.kept,"of your lists kept","same name as a new one: yours wins"],[(done.backupResults||0)/2,"backup results","raw chip read per split"],
         [done.udfs,"formula fields","TM_… fields the lists use"],[done.presenters||0,"LED presenters",(done.presenterNames||[]).join(", ")],
         [done.rankings+(done.fields||0),"rankings & fields added",done.agFilter?"age-group rule set to your answer":""],
+        [done.exporters?done.exporters.fixed.length+done.exporters.added.length+done.exporters.removed.length+done.exporters.ok:0,"SMS & WhatsApp exporters",done.exporters?[`${done.exporters.fixed.length} corrected`,done.exporters.removed.length?`${done.exporters.removed.length} removed (not timed)`:"",`${done.exporters.ok} already right`,done.exporters.missing.length?`${done.exporters.missing.length} missing (see below)`:""].filter(Boolean).join(" · "):""],
         [(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0),"items removed",`not-timed contests: ${done.droppedSplits||0} splits · ${done.droppedResults||0} special results · ${done.droppedRules||0} rules`]];
       $e("ezResult").innerHTML=tiles.filter(t=>t[0]>0||t[1]==="lists written").map(([n,l,sub])=>`<div><b>${n}</b>${esc(l)}<br><span>${esc(sub)}</span></div>`).join("");
       const cleaned=(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0);
       $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
+      const ex=done.exporters;
+      $e("ezExporters").innerHTML=ex&&(ex.fixed.length||ex.added.length||ex.removed.length||ex.skipped.length||ex.missing.length)
+        ?`<h4>SMS &amp; WhatsApp finisher exporters</h4><ul>${[
+          ...ex.fixed.map(x=>`<li><b>${esc(x.name)}</b> corrected: <code>${esc(x.after)}</code>${x.trigger?` · waits for split <code>${esc(x.trigger.split(" → ")[1])}</code>`:""}<br><s>${esc(x.before)}</s></li>`),
+          ...ex.added.map(x=>`<li>Added <code>${esc(x)}</code></li>`),
+          ...ex.removed.map(x=>`<li>Removed ${esc(x)}</li>`),
+          ...ex.skipped.map(x=>`<li>${esc(x)}</li>`),
+          ...ex.missing.map(x=>`<li>${esc(x)}</li>`)].join("")}</ul>`:"";
       show(3);
     }catch(e){
       fail("ezErr2",(e?.message||String(e)).replace(/^Error:\s*/,""));
