@@ -1969,25 +1969,30 @@ function buildTimedInspectionLvs(timed){
     `if(${miss};"${FMT.RED};B";"")`);
 }
 
-/* Age group statistics — all contests in one list: per age group total / male / female */
+/* Age group statistics — all contests in one list, one row per contest × age group that participants
+   actually have. Driven by each participant's own [AGEGROUP1.ID] (what RR assigned), not by a list of
+   IDs guessed when the file was built: RR can give a contest's runners its own groups AND the
+   all-contest (Contest 0) groups, and a static ID list missed or miscounted those.
+   Row = the participant with the lowest ID in that contest + age group ([ID]=DMin(…), the same
+   one-row-per-group pattern as the Gender & Age Group Breakdown list). Runners with no age group
+   (no date of birth / outside every range) get their own red "No age group" row. */
 function buildAgeGroupStatisticsAllLvs(){
-  const rows=[];   // [contest, label, filter, isTotal]
-  state.lvs.contests.forEach(c=>{
-    const id=c.id, ags=effectiveAgeGroups(c);
-    // RR files often have the same name for the male and female group ("19–37 years") — tell them apart
-    const label=ag=>ags.filter(x=>x.name===ag.name).length>1&&ag.sex?`${ag.name} (${/^m/i.test(ag.sex)?"M":"F"})`:ag.name;
-    ags.forEach(ag=>rows.push([c.name,label(ag),
-      (ag.id!=null&&ag.id!=="")?`[CONTEST]=${id} AND [AgeGroup1.ID]=${+ag.id}`:`[CONTEST]=${id} AND [AgeGroup1.Name]="${ag.name}"`,0]));
-    if(ags.length) rows.push([c.name,"No age group",`[CONTEST]=${id} AND [AgeGroup1.ID]=0`,0]);
-    rows.push([c.name,"All participants",`[CONTEST]=${id}`,1]);
-  });
-  return repRowList("01-PreRace|Age Group Statistics","Age group statistics — all contests",[
-    lvsField(chooseN(rows.map(r=>rrq(r[0]))),"Contest",{bold:true}),
-    lvsField(chooseN(rows.map(r=>rrq(r[1]))),"Age group"),
-    lvsField(chooseN(rows.map(r=>DCOUNT(r[2]))),"Total",{align:2,bold:true}),
-    lvsField(chooseN(rows.map(r=>DCOUNT(r[2]+' AND [SEX]="m"'))),"Male",{align:2,dynFmt:`"${FMT.MALE}"`}),
-    lvsField(chooseN(rows.map(r=>DCOUNT(r[2]+' AND [SEX]="f"'))),"Female",{align:2,dynFmt:`"${FMT.FEMALE}"`})],
-    rows.length,`if(${chooseN(rows.map(r=>r[3]))}=1;"B;BG(#EBEBEB);${FMT.SEP}";"")`);
+  const grp=`"[CONTEST]=" & [CONTEST] & " AND [AGEGROUP1.ID]=" & [AGEGROUP1.ID]`;
+  const K=extra=>`DCount(${grp}${extra?` & "${extra}"`:""})`;
+  const total=K(""), all=`DCount("[CONTEST]=" & [CONTEST])`;
+  return listShell("01-PreRace|Age Group Statistics","Age group statistics — all contests",[
+      lvsField("CONTEST.NAME","Contest",{bold:true}),
+      lvsField('if([AGEGROUP1.ID]=0;"No age group";[AGEGROUP1.NAME])',"Age group",{bold:true}),
+      lvsField("AGEGROUP1.ID","Group ID",{align:2,color:"#7A8594"}),
+      lvsField(total,"Total",{align:2,bold:true}),
+      lvsField(K(' AND [SEX]=""m""'),"Male",{align:2,dynFmt:`"${FMT.MALE}"`}),
+      lvsField(K(' AND [SEX]=""f""'),"Female",{align:2,dynFmt:`"${FMT.FEMALE}"`}),
+      lvsField(`if(${all}>0;int(0.5+100*${total}/${all});0) & "%"`,"Of contest",{align:2}),
+      lvsField(all,"Contest total",{align:2,color:"#7A8594"}),
+      lvsField(K(" AND [FINISHED]=1"),"Finished",{align:2})],
+    [lvsOrder("CONTEST",0,1),lvsOrder("if([AGEGROUP1.ID]=0;1;0)"),lvsOrder("AGEGROUP.ORDERPOS"),lvsOrder("AGEGROUP1.ID")],
+    [lvsFlt("CONTEST",">","0"),lvsFlt("ID","=",`DMin("[ID]";${grp})`)],0,10,
+    `if([AGEGROUP1.ID]=0;"BG(#FDECEA);C(#A53B2E)";"")`);
 }
 
 /* Timing point statistics — per timed contest × split: expected, passed, still to come,
@@ -2144,13 +2149,13 @@ function buildOverallPodiumLvs(depth=3){
 function buildAgeGroupPodiumLvs(depth=3){
   const PODIUM=`if([AgeGroupRank1]=1;"${FMT.GOLD};BBC(#D4AC0D);BBW(2)";if([AgeGroupRank1]=2;"${FMT.SILVER};${FMT.SEP}";if([AgeGroupRank1]=3;"${FMT.BRONZE};BBC(#CD853F);BBW(1)";"")))`;
   return listShell("04-Podium|Age Group Podium","Age Group Podium [Contest.Name]",
-    [lvsField("AGEGROUP1","Age Group",{bold:true,dynFmt:`"BLC(#004F98);BLW(2)"`}),
+    [lvsField("AGEGROUP1.NAME","Age Group",{bold:true,dynFmt:`"BLC(#004F98);BLW(2)"`}),
      lvsField("AgeGroupRank1","Rank",{bold:true,align:2,dynFmt:fmtRank('AgeGroupRank1')}),
      lvsField("BIB","Bib"),lvsField("FLNAME","Name",{bold:true}),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
      lvsField('if([Finish.CHIP.TEXT] > 0 ;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip time",
        {bold:true,dynFmt:`"C(#1A7A4A);B"`})],
-    [lvsOrder("CONTEST",1,2),lvsOrder("AGEGROUP1",0,2),lvsOrder("AgeGroupRank1")],
+    [lvsOrder("CONTEST",1,2),lvsOrder("AGEGROUP1.ID",0,2),lvsOrder("AgeGroupRank1")],
     [lvsFlt("STATUS","=","0"),lvsFlt("AgeGroupRank1",">","0"),
      lvsFlt("AgeGroupRank1","<=",String(depth))],0,10,PODIUM);
 }
@@ -2162,14 +2167,14 @@ function buildAgeGroupPodiumForContestLvs(c,depth=3){
   const PODIUM=`if([AgeGroupRank1]=1;"${FMT.GOLD};BBC(#D4AC0D);BBW(2)";if([AgeGroupRank1]=2;"${FMT.SILVER};${FMT.SEP}";if([AgeGroupRank1]=3;"${FMT.BRONZE};BBC(#CD853F);BBW(1)";"")))`;
   return listShell(`04-Podium|${c.name}_AgeGroup_Podium`,
     `Age Group Podium — ${c.name}`,
-    [lvsField("AGEGROUP1","Age Group",{bold:true,dynFmt:`"BLC(#004F98);BLW(2)"`}),
+    [lvsField("AGEGROUP1.NAME","Age Group",{bold:true,dynFmt:`"BLC(#004F98);BLW(2)"`}),
      lvsField("AgeGroupRank1","Rank",{bold:true,align:2,dynFmt:fmtRank('AgeGroupRank1')}),
      lvsField("BIB","Bib"),lvsField("FLNAME","Name",{bold:true}),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
      lvsField('if([Finish.CHIP.TEXT] > 0 ;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip time",
        {bold:true,dynFmt:`"C(#1A7A4A);B"`}),
      lvsField("CLUB","Club")],
-    [lvsOrder("AGEGROUP1",1,2),lvsOrder("AgeGroupRank1")],
+    [lvsOrder("AGEGROUP1.ID",1,2),lvsOrder("AgeGroupRank1")],
     [lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STATUS","=","0"),
      lvsFlt("AgeGroupRank1",">","0"),
      lvsFlt("AgeGroupRank1","<=",String(depth))],0,10,PODIUM);
@@ -2263,34 +2268,12 @@ function buildParticipantStatsLvs(){
   return shell;
 }
 
-// Per-contest breakdown by configured age bracket (one column per bracket, M/F combined
-// count) — complements the lump "With Age Group" count above. Counts by the numeric RR14
-// age-group ID ([AgeGroup1.ID]=<id>, the verified working pattern); when an age group has
-// no RR14 ID entered it falls back to name matching on AGEGROUP1.NAME. Same
-// BibContestRank=1 + MultiplierField="1" single-representative-row pattern as
-// buildParticipantStatsLvs, just scoped to one contest and one column per group.
-function buildAgeGroupStatsLvs(c){
-  const F=lvsField;
-  const fields=[F("CONTEST.NAME","Contest",{bold:true,dynFmt:`"BLC(#004F98);BLW(3);${FMT.SEP}"`})];
-  effectiveAgeGroups(c).forEach(ag=>{
-    const cnt=ag.id!=null&&ag.id!==""
-      ?`dCount("[Contest]=" & [Contest] & " AND [AgeGroup1.ID]=" & ${+ag.id})`
-      :`dCount("[Contest]=" & [Contest] & " AND [AGEGROUP1.NAME]=""${ag.name}"")`;
-    fields.push(F(cnt,ag.name,{align:2}));
-  });
-  const shell=listShell(`01-PreRace|${c.name}_AgeGroup_Statistics`,`Age Group Statistics — ${c.name}`,
-    fields,[lvsOrder("CONTEST.OrderPos")],
-    [lvsFlt("BibContestRank","=","1"),lvsFlt("CONTEST","=",String(c.id))],0,10,`"${FMT.SEP}"`);
-  shell.MultiplierField="1";
-  return shell;
-}
-
 /* ---- 03. Master Start List (enhanced) ---- */
 function buildMasterStartlistLvs(){
   return listShell("01-PreRace|Master Startlist","Master Start List",
     [lvsField("BIB","Bib",{bold:true}),lvsField("FLNAME","Name"),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-     lvsField("AGEGROUP1","Age Group"),lvsField("CONTEST.NAME","Contest",{bold:true}),
+     lvsField("AGEGROUP1.NAME","Age Group"),lvsField("CONTEST.NAME","Contest",{bold:true}),
      lvsField("CLUB","Club / Team"),lvsField("CITY","City"),
      lvsField("CONTEST.START","Wave Start")],
     [lvsOrder("CONTEST",1,2),lvsOrder("BIB")],
@@ -2311,14 +2294,17 @@ function buildLiveLeaderboardLvs(c,ag=null){
     F('if([AgeGroupRank1] < 0;"NA";[AgeGroupRank1])',"AG Rank"),
     F("BIB","Bib"),F("FLNAME","Name"),
     F("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-    F("AGEGROUP1","Age Group"),
+    F("AGEGROUP1.NAME","Age Group"),
     F('if([Finish.CHIP.TEXT] > 0;[Finish.CHIP.TEXT];if([STARTED];"On course";"DNS"))',"Chip Time",
       {bold:true,dynFmt:`if([Finish.CHIP.TEXT] > 0;"${FMT.FIN.replace('BG(#F0FFF4);','')}";if([STARTED];"${FMT.MALE}";"${FMT.DNS}"))`}),
     F("Finish.OVERALL.GapTop","Gap to Leader")];
   inSp.slice(-3).forEach(s=>fields.push(F(spx(s.name,"TOD"),`@ ${s.name}`)));
   const filters=[lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STARTED","=","1")];
   const nameSuffix=ag?`_AG_${sanitizeFileName(ag.name)}`:"", headSuffix=ag?` · ${ag.name}`:"";
-  if(ag) filters.push(lvsFlt("AGEGROUP1","=",ag.name));
+  if(ag){ // one leaderboard per age-group name: every ID with that name in this contest (e.g. its M and F group)
+    const ids=effectiveAgeGroups(c).filter(x=>x.name===ag.name&&x.id!=null&&x.id!=="").map(x=>+x.id);
+    filters.push(ids.length?lvsFlt("AGEGROUP1.ID","IN",ids.join(",")):lvsFlt("AGEGROUP1.NAME","=",ag.name));
+  }
   return listShell(`03-Monitoring|${c.name}_Live_Leaderboard${nameSuffix}`,`Live Leaderboard — ${c.name}${headSuffix}`,
     fields,[lvsOrder("STATUS"),...liveOrderTiers()],
     filters,0,9,
@@ -2373,7 +2359,7 @@ function buildBunchMovementLvs(c){
   const fields=[
     F("BIB","Bib",{bold:true}),F("FLNAME","Name"),
     F("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-    F("AGEGROUP1","Age Group"),
+    F("AGEGROUP1.NAME","Age Group"),
     F("Start.TOD","Start TOD")];
   inSp.forEach(s=>fields.push(F(spx(s.name,"TOD"),`${s.name} (${distanceLabelKm(+s.dist/1000)})`)));
   fields.push(
@@ -2417,7 +2403,7 @@ function buildDnsLvs(){
     [lvsField("BIB","Bib",{bold:true}),lvsField("FLNAME","Name"),
      lvsField('if([STATUS]=4;"DNS";"not marked yet")',"Status",{bold:true,dynFmt:`if([STATUS]=0;${STATUS_TODO};"")`}),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-     lvsField("AGEGROUP1","Age Group"),
+     lvsField("AGEGROUP1.NAME","Age Group"),
      lvsField("CONTEST.NAME","Contest",{bold:true,dynFmt:'"BLC(#CCCCCC);BLW(2)"'}),
      lvsField("CLUB","Club"),lvsField("CellPhone","Mobile")],
     [lvsOrder("CONTEST",1,2),lvsOrder("STATUS"),lvsOrder("BIB")],
@@ -2471,7 +2457,7 @@ function buildDsqLvs(c){
 
   const fields=[
     F("BIB","Bib",{bold:true}), F("FLNAME","Name"),
-    F("MaleFemale","Gender"), F("AGEGROUP1","Age Group"),
+    F("MaleFemale","Gender"), F("AGEGROUP1.NAME","Age Group"),
     F("Finish.GUN","Gun Time"), F("Finish.TEXT","Chip Time")
   ];
   if(speedCheckOn) fields.push(F('[PACE] & " /km"',"Overall Pace"));
@@ -2525,7 +2511,7 @@ function buildFinalResultsLvs(c){
     F('if([AgeGroupRank1] < 0;"NA";[AgeGroupRank1])',"AG Rank",{bold:true,dynFmt:fmtRank('AgeGroupRank1')}),
     F("BIB","Bib",{bold:true}),F("FLNAME","Name"),
     F("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-    F("AGEGROUP1","Age Group"),F("CLUB","Club"),
+    F("AGEGROUP1.NAME","Age Group"),F("CLUB","Club"),
     F("Finish.GUN","Gun Time"),
     F('if([Finish.CHIP.TEXT] > 0;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip Time",
       {bold:true,dynFmt:`if([STATUS]=0 AND [Finish.CHIP.TEXT]>0;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([STATUS]=3;"${FMT.DNF}";if([STATUS]=4;"${FMT.DNS}";if([STATUS]=2;"${FMT.DSQ}";""))))` })];
@@ -2635,7 +2621,7 @@ function buildRankingsLvs(){
   // Finish-line rankings — one definition covers ALL contests via Group
   out.push(R("OverallRank","FINISHED",["CONTEST"],["STATUS","DECIMALTIME"]));
   out.push(R("GenderRank","FINISHED",["CONTEST","SEX"],["STATUS","DECIMALTIME"]));
-  out.push(R("AgeGroupRank1",AG_FILTER[state.podium||"ag_only"],["CONTEST","SEX","AGEGROUP1.NAME"],["STATUS","DECIMALTIME"]));
+  out.push(R("AgeGroupRank1",AG_FILTER[state.podium||"ag_only"],["CONTEST","SEX","AGEGROUP1.ID"],["STATUS","DECIMALTIME"]));
 
   // BibContestRank — ranks participants within each contest by BIB so that the
   // row with the lowest BIB in a contest is always rank 1. Lists that need a
@@ -2832,7 +2818,7 @@ function buildLiveDataPresenterTemplateLvs(){
       {Expression:"BIB",Label:"Bib",Label2:"",Alignment:1,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
       {Expression:"DisplayName",Label:"Name",Label2:"",Alignment:1,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
       {Expression:"MaleFemale",Label:"Gender",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))`,PreviewOnly:false,ResponsiveHide:0},
-      {Expression:"AGEGROUP1",Label:"AG",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:1},
+      {Expression:"AGEGROUP1.NAME",Label:"AG",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:1},
       {Expression:"CustomFlag",Label:"",Label2:"",Alignment:2,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
       {Expression:"NATION.IOCNAME",Label:"Nat",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:1},
       {Expression:"{Selector}.LABEL",Label:"At Split",Label2:"",Alignment:1,FontBold:false,FontItalic:true,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:-1},
@@ -2882,7 +2868,7 @@ function buildTop5GenderTemplateLvs(){
       {Expression:"GenderRank",Label:"Rank",Label2:"",Alignment:1,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:fmtRank('GenderRank'),PreviewOnly:false,ResponsiveHide:0},
       {Expression:"BIB",Label:"Bib",Label2:"",Alignment:1,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
       {Expression:"DisplayName",Label:"Name",Label2:"",Alignment:1,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
-      {Expression:"AGEGROUP1",Label:"AG",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
+      {Expression:"AGEGROUP1.NAME",Label:"AG",Label2:"",Alignment:1,FontBold:false,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:"",PreviewOnly:false,ResponsiveHide:0},
       {Expression:"if([Finish.CHIP]>0;[Finish.CHIP];[{LastSplit}.GUN])",Label:"Time",Label2:"",Alignment:2,FontBold:true,FontItalic:false,FontUnderlined:false,Line:1,Color:"",Link:"",ColSpan:0,ColOffset:0,Position:0,DynamicFormat:'"C(#1A7A4A);B"',PreviewOnly:false,ResponsiveHide:0}
     ],
     SelectorResults:[]
@@ -3891,6 +3877,49 @@ function sesMeters(raw,unit){
 }
 function sesDate(v){ const m=String(v||"").match(/^(\d{4}-\d{2}-\d{2})/); return m?m[1]:""; }
 
+/* Additional fields (Basic Settings → Participants) that nothing uses.
+   A field is "used" when its name (or alternative name) appears as a whole word anywhere in the
+   event's settings and tables: lists (fields, filters, sorting, grouping, headlines), user-defined
+   formulas, special results, rankings, splits, team scores, exporters (condition and data),
+   presenters, e-mail/SMS templates, registration forms, certificates, API and import settings.
+   Participant data, raw reads, times and the history log are not searched.
+   It "holds data" when any participant has a value (for a tick box: one that is ticked).
+   Removed: unused fields that hold no data, and empty copies of a field whose name appears twice. */
+const FIELD_SCAN_SKIP=new Set(["customfields","customfieldvalues","participants","rawdata","times","history","invoices","invoicesourceitems","overwritevalues","sqlite_sequence"]);
+function sesTextCorpus(db){
+  const parts=[];
+  sesRows(db,"select name from sqlite_master where type='table'").map(r=>String(r.name)).filter(t=>!FIELD_SCAN_SKIP.has(t.toLowerCase())).forEach(t=>{
+    const r=db.exec(`SELECT * FROM "${t}"`)[0]; if(!r) return;
+    r.values.forEach(v=>v.forEach(x=>{ if(typeof x==="string"&&x) parts.push(x); }));
+  });
+  return parts.join("\n");
+}
+function auditCustomFields(db){
+  if(!sesHas(db,"customFields")) return [];
+  const cols=new Set(sesRows(db,"PRAGMA table_info(customFields)").map(r=>String(r.name).toLowerCase()));
+  const fields=sesRows(db,`select ID,Name,${cols.has("altname")?"AltName":"'' AltName"},FieldType,${cols.has("group")?'"Group"':"''"} G from customFields order by ${cols.has("orderpos")?"OrderPos,":""}ID`);
+  const vals={};
+  if(sesHas(db,"customFieldValues"))
+    // a tick box that is 0 / FALSE for everyone holds nothing; in any other field "false" or "0" is an answer
+    sesRows(db,`select v.FieldID f,count(*) n from customFieldValues v left join customFields c on c.ID=v.FieldID
+      where trim(coalesce(v.Value,''))<>'' and not (coalesce(c.FieldType,0)=2 and lower(trim(v.Value)) in ('0','false')) group by v.FieldID`).forEach(r=>vals[r.f]=r.n);
+  const corpus=sesTextCorpus(db);
+  const esc=t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  const used=n=>!!n&&new RegExp(`(^|[^A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`,"i").test(corpus);
+  const out=fields.map(f=>({id:+f.ID,name:String(f.Name||""),type:+f.FieldType||0,group:String(f.G||""),values:vals[f.ID]||0,
+    used:used(String(f.Name||"").trim())||used(String(f.AltName||"").trim()),drop:false,reason:""}));
+  const byName=new Map();
+  out.forEach(f=>{ const k=f.name.trim().toLowerCase(); if(!byName.has(k)) byName.set(k,[]); byName.get(k).push(f); });
+  byName.forEach(g=>{
+    if(g.length>1){
+      const keep=g.reduce((a,b)=>b.values>a.values?b:a,g[0]);
+      g.forEach(f=>{ if(f!==keep&&!f.values){ f.drop=true; f.reason="empty copy of a field with the same name"; } });
+      if(!keep.used&&!keep.values){ keep.drop=true; keep.reason="not used anywhere, no data"; }
+    } else if(!g[0].used&&!g[0].values){ g[0].drop=true; g[0].reason="not used anywhere, no data"; }
+  });
+  return out;
+}
+
 function parseSesEvent(db,fileName){
   for(const t of ["contests","settings"])
     if(!sesHas(db,t)) throw `This is not an RR14 event file (no "${t}" table).`;
@@ -3942,6 +3971,7 @@ function parseSesEvent(db,fileName){
     rankings:new Map((sesHas(db,"rankings")?sesRows(db,"select Name,Filter from rankings"):[]).map(r=>[String(r.Name).toLowerCase(),String(r.Filter||"")])),
     rankingIds:new Map((sesHas(db,"rankings")?sesRows(db,"select ID,Name from rankings"):[]).map(r=>[String(r.Name).toLowerCase(),+r.ID])),
     udfs:udfMap,
+    fieldAudit:auditCustomFields(db),
     customFields:new Set((sesHas(db,"customFields")?sesRows(db,"select Name from customFields"):[]).map(r=>String(r.Name).toLowerCase())),
     customFieldNames:new Map((sesHas(db,"customFields")?sesRows(db,"select Name from customFields"):[]).map(r=>[String(r.Name).toLowerCase(),String(r.Name)])),
     // special-result IDs already used (our own earlier timer backups are rewritten, so they don't count)
@@ -5080,7 +5110,94 @@ after opening the copy, recalculate and check one runner's BK results show times
 
 `;
 }
+/* ================= AGE GROUPS: BY ID, SHOWN BY NAME =================
+   Rule for every list this builder writes: an age group is FILTERED, SORTED, GROUPED and COUNTED by
+   its ID ([AGEGROUP1.ID]) and only DISPLAYED by its name ([AGEGROUP1.NAME]). Names are not unique —
+   male and female groups are often both called "19–37 years", and the all-contest groups can share
+   names with a contest's own — so anything keyed on the name merges or misses groups.
+   - column showing AGEGROUP / AGEGROUP1 / AGEGROUP.NAME     → AGEGROUP1.NAME
+   - filter on the name (=, <>, IN) or on "" (no group)     → AGEGROUP1.ID IN / NIN <ids>, =0, >0
+   - sort on the name                                        → AGEGROUP1.ID
+   - group / page break on the name                          → AGEGROUP1.ID carries the grouping and
+       page break; the name order right after it only prints the header, so each header is one ID
+   - inside formulas: [AGEGROUP1]="" → [AGEGROUP1.ID]=0, DCount("…[AGEGROUP1]=""" & [AGEGROUP1] & """")
+       → DCount("…[AGEGROUP1.ID]=" & [AGEGROUP1.ID]), [AGEGROUP.ID] → [AGEGROUP1.ID]
+   Name → ID needs the event's age groups (an event file, or IDs typed in); without them a name
+   filter is left as it is. */
+const AG_NAME_REF=/^\s*\[?\s*AGEGROUP1?(?:\.NAME)?\s*\]?\s*$/i;
+const AG_ID_REF=/^\s*\[?\s*AGEGROUP1?\.ID\s*\]?\s*$/i;
+function agIdsForName(name,contestId){
+  const n=String(name).trim().toLowerCase(), ids=new Set();
+  (state.lvs?.contests||[]).forEach(c=>{
+    if(contestId!=null&&+c.id!==+contestId) return;
+    effectiveAgeGroups(c).forEach(ag=>{ if(String(ag.name).trim().toLowerCase()===n&&ag.id!=null&&ag.id!=="") ids.add(+ag.id); });
+  });
+  return [...ids];
+}
+function agIdText(e){
+  if(typeof e!=="string"||!/AGEGROUP/i.test(e)) return e;
+  return e
+    .replace(/\[AGEGROUP1?(?:\.NAME)?\]\s*=\s*"""\s*&\s*\[AGEGROUP1?(?:\.NAME)?\]\s*&\s*"""/gi,'[AGEGROUP1.ID]=" & [AGEGROUP1.ID] & "')
+    .replace(/\[AGEGROUP1?(?:\.NAME)?\]\s*=\s*""(?!")/gi,"[AGEGROUP1.ID]=0")
+    .replace(/\[AGEGROUP1?(?:\.NAME)?\]\s*<>\s*""(?!")/gi,"[AGEGROUP1.ID]>0")
+    .replace(/\[AGEGROUP\.ID\]/gi,"[AGEGROUP1.ID]");
+}
+function normalizeAgeGroupList(o){
+  if(!o||typeof o!=="object"||!o.ListName) return o;
+  const cf=(o.Filters||[]).find(f=>/^\s*\[?CONTEST\]?\s*$/i.test(f.Expression1)&&f.Operator==="="&&/^\d+$/.test(String(f.Expression2).trim()));
+  const cid=cf?+cf.Expression2:null;
+  (o.Fields||[]).forEach(f=>{
+    if(AG_NAME_REF.test(f.Expression||"")) f.Expression="AGEGROUP1.NAME";
+    else f.Expression=agIdText(f.Expression);
+    f.DynamicFormat=agIdText(f.DynamicFormat);
+  });
+  (o.Filters||[]).forEach(f=>{
+    f.Expression1=agIdText(f.Expression1); f.Expression2=agIdText(f.Expression2);
+    if(AG_ID_REF.test(f.Expression1||"")) f.Expression1="AGEGROUP1.ID";
+    if(!AG_NAME_REF.test(f.Expression1||"")) return;
+    const v=String(f.Expression2??"").trim().replace(/^"(.*)"$/,"$1");
+    if(v===""){ f.Expression1="AGEGROUP1.ID"; f.Operator=f.Operator==="<>"?">":"="; f.Expression2="0"; return; }
+    const names=/^(IN|NIN)$/i.test(f.Operator)?v.split(","):[v];
+    const ids=[...new Set(names.flatMap(n=>{ const a=agIdsForName(n,cid); return a.length?a:agIdsForName(n); }))];
+    if(!ids.length) return;
+    f.Expression1="AGEGROUP1.ID"; f.Operator=/^(<>|NIN)$/i.test(f.Operator)?"NIN":"IN"; f.Expression2=ids.join(",");
+  });
+  const orders=[];
+  (o.Orders||[]).forEach(x=>{
+    x.Expression=agIdText(x.Expression);
+    if(AG_ID_REF.test(x.Expression||"")) x.Expression="AGEGROUP1.ID";
+    if(!AG_NAME_REF.test(x.Expression||"")){ orders.push(x); return; }
+    const prev=orders[orders.length-1];
+    const hasId=prev&&AG_ID_REF.test(prev.Expression||"");
+    if(+x.Grouping>0){
+      // the ID splits the groups (and pages); the name only labels the header
+      if(!hasId) orders.push({...x,Expression:"AGEGROUP1.ID",Grouping:0,GroupFilterLabel:""});
+      else prev.PageBreak=Math.max(+prev.PageBreak||0,+x.PageBreak||0);
+      orders.push({...x,Expression:"AGEGROUP1.NAME",PageBreak:0});
+    } else if(!hasId) orders.push({...x,Expression:"AGEGROUP1.ID"});
+  });
+  o.Orders=orders;
+  ["LineDynamicFormat","MultiplierField","HeadLine1","HeadLine2"].forEach(k=>{ if(typeof o[k]==="string") o[k]=agIdText(o[k]); });
+  return o;
+}
+function normalizeAgeGroupLvsText(c){
+  if(typeof c!=="string"||!/AGEGROUP/i.test(c)) return c;
+  let o; try{ o=JSON.parse(c); }catch(e){ return c; }
+  if(!o||Array.isArray(o)||!o.ListName) return c;
+  normalizeAgeGroupList(o);
+  return /\n\s/.test(c)?JSON.stringify(o,null,/\n {2}"/.test(c)?2:1):JSON.stringify(o);
+}
+// every .lvs list written through the pack goes through the age-group rule above
+function agIdPack(z){
+  return new Proxy(z,{get(t,p){
+    if(p==="file") return (n,c,...r)=>t.file(n,(typeof c==="string"&&/\.lvs$/i.test(String(n)))?normalizeAgeGroupLvsText(c):c,...r);
+    if(p==="folder") return f=>agIdPack(t.folder(f));
+    const v=t[p]; return typeof v==="function"?v.bind(t):v;
+  }});
+}
+
 function assemblePack(zip,opts={}){
+  zip=agIdPack(zip);
   // Split validation only gates the Splits LVS files, not output lists
   const idErrs=lvsContestIdErrors();
   const open=untimedUnanswered();
@@ -5238,7 +5355,8 @@ function assemblePack(zip,opts={}){
   }
 
   // ---- Results / Podiums ----
-  if(ck("pk14")){ zip.folder("07-Teams").file("List_14_Team_Corporate_Results.lvs",J(TF(buildTeamResultsLvs()))); count++; }
+  // the team list reads TS<n> — only when the event file has a team score (otherwise every column is empty)
+  if(ck("pk14")&&(!state.ses||state.ses.teamScoreId)){ zip.folder("07-Teams").file("List_14_Team_Corporate_Results.lvs",J(TF(buildTeamResultsLvs()))); count++; }
 
   // ---- System / Tech ----
   if(ck("pk15")){ const tps=buildTimingPointStatisticsLvs(timedContests); if(tps){ zip.folder("03-Monitoring").file("List_15_Timing_Point_Statistics.lvs",J(tps)); count++; } }
@@ -5387,12 +5505,12 @@ function fixFinisherExporters(db,one,insertRow,done,touched){
 function writeEventFile(SQL,bytes,m,files,keepMine){
   const lists=[];
   files.filter(f=>/\.lvs$/i.test(f.path)&&typeof f.content==="string").forEach(f=>{
-    try{ const o=JSON.parse(f.content); if(o&&!Array.isArray(o)&&o.ListName) lists.push(o); }catch(e){}
+    try{ const o=JSON.parse(f.content); if(o&&!Array.isArray(o)&&o.ListName) lists.push(normalizeAgeGroupList(o)); }catch(e){}
   });
   const db=new SQL.Database(bytes);
   const done={lists:0,replaced:0,kept:0,rankings:0,agFilter:false,udfs:0,fields:0,notes:[],presenterNames:[]};
   const writtenSettings=new Set(), touchedRankings=new Set(), newFieldIds=new Set(), bkIds=new Set();
-  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set(), touchedExporters=new Set();
+  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set(), touchedExporters=new Set(), droppedFieldIds=new Set();
   try{
     db.run("BEGIN");
     const one=(sql,p)=>{ const st=db.prepare(sql); try{ st.bind(p||[]); return st.step()?st.getAsObject():null; } finally{ st.free(); } };
@@ -5432,6 +5550,19 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       if(upsert("List_"+o.ListName,1,rrJson(o))) done.replaced++;
       done.lists++;
     });
+    // lists this builder made in an earlier build and that this build doesn't rewrite: same age-group rule
+    // (your own lists are never touched)
+    {
+      const rows=db.exec("SELECT ID,Name,Value FROM settings WHERE Name LIKE 'List\\_%' ESCAPE '\\' AND ForeignID=0")[0]?.values||[];
+      rows.forEach(([id,name,val])=>{
+        if(writtenSettings.has(String(name).toLowerCase())||!/RR14 Builder/i.test(String(val))||!/AGEGROUP/i.test(String(val))) return;
+        let o; try{ o=JSON.parse(val); }catch(e){ return; }
+        const before=JSON.stringify(o); normalizeAgeGroupList(o);
+        if(JSON.stringify(o)===before) return;
+        db.run("UPDATE settings SET Value=?, RandomVersionID=? WHERE ID=?",[rrJson(o),rndVersion(),id]);
+        writtenSettings.add(String(name).toLowerCase()); (done.agOldLists=done.agOldLists||[]).push(String(name).slice(5));
+      });
+    }
     // rankings the event doesn't have yet
     (m.rankingsForZip||[]).forEach(r=>{
       if(one("SELECT ID FROM rankings WHERE Name=? COLLATE NOCASE",[r.Name])) return;
@@ -5445,6 +5576,18 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
     if(m.agReplace){
       const row=one("SELECT ID FROM rankings WHERE Name='AgeGroupRank1' COLLATE NOCASE");
       if(row){ db.run("UPDATE rankings SET Filter=? WHERE ID=?",[m.agReplace.Filter,row.ID]); touchedRankings.add(row.ID); done.agFilter=true; }
+    }
+    // rankings: age groups are grouped and sorted by ID, never by name (see "AGE GROUPS: BY ID")
+    {
+      const cols=colsOf("rankings"), ks=["Group1","Group2","Group3","Group4","Sort1","Sort2","Sort3","Sort4"].filter(k=>cols.has(k.toLowerCase()));
+      const rr=db.exec(`SELECT ID,Name,${ks.map(k=>`"${k}"`).join(",")} FROM rankings`)[0];
+      (rr?.values||[]).forEach(v=>{
+        const id=v[0], name=v[1], ch=[];
+        ks.forEach((k,i)=>{ const x=String(v[i+2]||""); if(AG_NAME_REF.test(x)) ch.push([k,x]); });
+        if(!ch.length) return;
+        db.run(`UPDATE rankings SET ${ch.map(([k])=>`"${k}"='AGEGROUP1.ID'`).join(",")} WHERE ID=?`,[id]);
+        touchedRankings.add(id); (done.agRankings=done.agRankings||[]).push(`${name}: ${ch.map(([k,x])=>`${k} ${x} → AGEGROUP1.ID`).join(", ")}`);
+      });
     }
     // user-defined fields the event doesn't have yet
     if((m.udfsForZip||[]).length){
@@ -5535,6 +5678,18 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       done.cleanedContests=off.length; done.droppedSplits=dropSplitIds.size; done.droppedRules=dropRuleIds.size; done.droppedResults=dropResIds.size;
     }
     fixFinisherExporters(db,one,insertRow,done,touchedExporters);
+    // unused additional fields the user agreed to remove — checked again on the finished copy, so a
+    // field one of the new lists, formulas or exporters uses is never removed
+    if(state.fieldCleanup&&state.fieldCleanup.size){
+      const now=auditCustomFields(db).filter(f=>f.drop&&!newFieldIds.has(f.id)&&state.fieldCleanup.has(f.id));
+      if(now.length){
+        const L=now.map(f=>f.id).join(",");
+        if(one("SELECT name FROM sqlite_master WHERE type='table' AND name='customFieldValues'")) db.run(`DELETE FROM customFieldValues WHERE FieldID IN (${L})`);
+        db.run(`DELETE FROM customFields WHERE ID IN (${L})`);
+        now.forEach(f=>droppedFieldIds.add(f.id));
+      }
+      done.fieldsRemoved=now.map(f=>f.name);
+    }
     db.run("COMMIT");
   }catch(e){ try{ db.run("ROLLBACK"); }catch(_){} db.close(); throw e; }
   const out=db.export(); db.close();
@@ -5547,7 +5702,8 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       let skip=null;
       if(t==="settings") skip=r=>writtenSettings.has(String(r.Name).toLowerCase());
       if(t==="rankings") skip=r=>touchedRankings.has(r.ID);
-      if(t==="customFields") skip=r=>newFieldIds.has(r.ID);
+      if(t==="customFields") skip=r=>newFieldIds.has(r.ID)||droppedFieldIds.has(+r.ID);
+      if(t==="customFieldValues") skip=r=>droppedFieldIds.has(+r.FieldID);
       if(t==="results") skip=r=>bkIds.has(+r.ID)||dropResIds.has(+r.ID);
       if(t==="rawdatarules") skip=r=>bkIds.has(+r.ResultID)||dropRuleIds.has(+r.ID);
       if(t==="splits") skip=r=>dropSplitIds.has(+r.ID);
@@ -5587,6 +5743,8 @@ $("#sesWriteBtn").onclick=async()=>{
       (done.presenters?`• ${done.presenters} LED presenter(s) added: ${done.presenterNames.join(", ")}\n`:"")+
       (done.backupResults?`• ${done.backupResults/2} raw-read backups per split added as special results (IDs ${m.backup.base}+, group "${BK_GROUP}")${done.backupReplaced?`, replacing ${done.backupReplaced/2} from an earlier run`:""}\n`:"")+
       (done.exporters?`• Finisher SMS/WhatsApp exporters: ${done.exporters.fixed.length} corrected, ${done.exporters.added.length} added, ${done.exporters.removed.length} removed, ${done.exporters.ok} already right\n`+done.exporters.fixed.map(x=>`   ${x.name}: ${x.after}${x.trigger?` (trigger split ${x.trigger})`:""}\n`).join("")+done.exporters.missing.map(x=>`   ${x}\n`).join(""):"")+
+      (done.agOldLists?`• ${done.agOldLists.length} list(s) from an earlier build now use the age group ID: ${done.agOldLists.join(", ")}\n`:"")+
+      (done.agRankings?`• Age groups now ranked by ID: ${done.agRankings.join("; ")}\n`:"")+
       (done.cleanedContests?`• Not-timed contests cleaned: ${done.droppedSplits} split(s), ${done.droppedResults} special result(s), ${done.droppedRules} raw-data rule(s) removed\n`:"")+
       (done.notes.length?"\n"+done.notes.join("\n")+"\n":"")+
       `\nChecked: everything else in the file is unchanged.\n\nClose the event in RR14 before opening this copy. Keep your original file as a backup.`);
@@ -5806,6 +5964,11 @@ gotoStep(1);
   #easy .bib input{position:absolute;opacity:0;pointer-events:none}
 
   #easy .opts{display:grid;gap:10px}
+  #easy .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  #easy .chip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:5px 12px 5px 9px;background:#fff;cursor:pointer;font:13px "JetBrains Mono",monospace}
+  #easy .chip:has(input:checked){border-color:#A53B2E;background:#FDECEA;text-decoration:line-through;text-decoration-color:#A53B2E}
+  #easy .chip input{accent-color:#A53B2E;margin:0}
+  #easy .chip small{font-family:"Source Sans 3",sans-serif;color:var(--mute);text-decoration:none}
   #easy .opt{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;background:#fff}
   #easy .opt:has(input:checked){border-color:var(--ink);box-shadow:inset 4px 0 0 var(--mat)}
   #easy .opt input{margin-top:4px;accent-color:var(--ink)}
@@ -5902,6 +6065,13 @@ gotoStep(1);
         </div>
       </div>
 
+      <div class="panel q" id="ezFieldsPanel" hidden>
+        <h2>Remove unused additional fields?</h2>
+        <p id="ezFieldsNote"></p>
+        <div class="chips" id="ezFields"></div>
+        <p class="hint" style="margin-top:10px">Fields that look like they get filled on event day (bib collection, expo, QR, volunteer…) start unticked and stay. Untick any other field an app outside RaceResult writes to through the API. Fields that hold data are never removed.</p>
+      </div>
+
       <div class="actions">
         <button class="go" id="ezBuild">Build race-ready file</button>
         <button class="linkbtn" id="ezBack1">Use a different file</button>
@@ -5989,6 +6159,20 @@ gotoStep(1);
     const hasChip=[...s.customFields].some(n=>/returned.?chip|chip.?return/i.test(n));
     document.querySelector(`input[name=ezChip][value=${hasChip?"yes":"no"}]`).checked=true;
     $e("ezDepth").value=$e("ezDepth").textContent=$e("pkDepth").value||"3";
+    const fa=s.fieldAudit||[], drop=fa.filter(f=>f.drop);
+    $e("ezFieldsPanel").hidden=!drop.length;
+    if(drop.length){
+      const keptData=fa.filter(f=>!f.drop&&!f.used).length;
+      const noRunners=!s.participants;
+      $e("ezFieldsNote").textContent=`${drop.length} of your ${fa.length} additional fields ${drop.length===1?"is":"are"} not used in any list, formula, special result, ranking, split, exporter, presenter or template, and no runner has a value in ${drop.length===1?"it":"them"}. Ticked fields are removed from the copy.`
+        +(keptData?` ${keptData} other unused field${keptData===1?" holds":"s hold"} runner data, so ${keptData===1?"it stays":"they stay"}.`:"")
+        +(noRunners?" No runners are imported yet, so only empty copies of a duplicated field are ticked: any other empty field may still be needed for the import.":"");
+      // fields an expo / bib-collection app usually fills during the event start unticked
+      const live=/collect|distribut|expo|issued|\bqr\b|qr\b|counter|volunteer|kit|checked.?in|sent\b/i;
+      $e("ezFields").innerHTML=drop.map(f=>{ const keep=!/copy/.test(f.reason)&&live.test(f.name);
+        const tick=!keep&&(!noRunners||/copy/.test(f.reason));
+        return `<label class="chip" title="${esc(keep?"May be filled during the event by an expo or bib app — ticked only if you are sure":f.reason)}"><input type="checkbox" data-id="${f.id}"${tick?" checked":""}>${esc(f.name)}${/copy/.test(f.reason)?" <small>(empty copy)</small>":keep?" <small>(event-day field?)</small>":""}</label>`; }).join("");
+    }
   }
   function renderBibs(){
     const s=state.ses, warn=[];
@@ -6017,6 +6201,7 @@ gotoStep(1);
     ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkTimer","pkBackup"]
       .forEach(id=>{ const el=$e(id); if(el) el.checked=true; });
     $e("pkChip").checked=document.querySelector("input[name=ezChip]:checked")?.value==="yes";
+    state.fieldCleanup=new Set([...document.querySelectorAll("#ezFields input:checked")].map(b=>+b.dataset.id));
     btn.disabled=true; btn.textContent="Building…";
     try{
       const realAlert=window.alert; let alerted=""; window.alert=m=>{ alerted=m; };
@@ -6039,10 +6224,11 @@ gotoStep(1);
         [done.udfs,"formula fields","TM_… fields the lists use"],[done.presenters||0,"LED presenters",(done.presenterNames||[]).join(", ")],
         [done.rankings+(done.fields||0),"rankings & fields added",done.agFilter?"age-group rule set to your answer":""],
         [done.exporters?done.exporters.fixed.length+done.exporters.added.length+done.exporters.removed.length+done.exporters.ok:0,"SMS & WhatsApp exporters",done.exporters?[`${done.exporters.fixed.length} corrected`,done.exporters.removed.length?`${done.exporters.removed.length} removed (not timed)`:"",`${done.exporters.ok} already right`,done.exporters.missing.length?`${done.exporters.missing.length} missing (see below)`:""].filter(Boolean).join(" · "):""],
+        [(done.fieldsRemoved||[]).length,"unused fields removed",(done.fieldsRemoved||[]).slice(0,6).join(", ")+((done.fieldsRemoved||[]).length>6?" …":"")],
         [(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0),"items removed",`not-timed contests: ${done.droppedSplits||0} splits · ${done.droppedResults||0} special results · ${done.droppedRules||0} rules`]];
       $e("ezResult").innerHTML=tiles.filter(t=>t[0]>0||t[1]==="lists written").map(([n,l,sub])=>`<div><b>${n}</b>${esc(l)}<br><span>${esc(sub)}</span></div>`).join("");
       const cleaned=(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0);
-      $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
+      $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agOldLists?`; ${done.agOldLists.length} list${done.agOldLists.length===1?"":"s"} from an earlier build now filter and sort age groups by ID`:"")+(done.agRankings?`; age-group rankings now group by age group ID instead of name (${done.agRankings.join("; ")})`:"")+((done.fieldsRemoved||[]).length?`; ${done.fieldsRemoved.length} unused, empty additional field${done.fieldsRemoved.length===1?" was":"s were"} removed`:"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
       const ex=done.exporters;
       $e("ezExporters").innerHTML=ex&&(ex.fixed.length||ex.added.length||ex.removed.length||ex.skipped.length||ex.missing.length)
         ?`<h4>SMS &amp; WhatsApp finisher exporters</h4><ul>${[
