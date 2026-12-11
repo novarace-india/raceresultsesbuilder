@@ -2876,6 +2876,67 @@ function buildTop5GenderTemplateLvs(){
 }
 
 /* ============================================================
+   RACE CLOCK + PODIUM  (RR Showcase "Present Results" pattern)
+   Templates|Race Clock — one row per timed contest (BibContestRank=1 → lowest bib of each contest),
+     ElapsedTime(T0;"-hh:mm:ss") ticks live in the presenter (negative = countdown to the gun),
+     with started / finished / on course counts. Same idea as Showcase's Templates|RaceTime.
+   03-Monitoring|Race Clock Dashboard — the same rows for the timing desk, plus the current
+     first man and first woman of each contest.
+   Templates|Podium Top — top <depth> per gender (GenderRank) per contest, finishers only,
+     grouped under the contest name; the presenter shows it twice, filtered [SEX]="m" / "f".
+   ============================================================ */
+function raceClockRows(timedIds,withLeaders){
+  const C=`"[CONTEST]=" & [CONTEST]`;
+  const cnt=x=>`DCount(${C} & "${x}")`;
+  const lead=sx=>`DMin("[DisplayName]";${C} & " AND [GenderRank]=1 AND [SEX]=""${sx}""") & if(${cnt(` AND [GenderRank]=1 AND [SEX]=""${sx}""`)}>0;"  " & DMin("[Finish.CHIP]";${C} & " AND [GenderRank]=1 AND [SEX]=""${sx}""");"")`;
+  const F=lvsField;
+  const fields=[
+    F("CONTEST.NAME","Contest",{bold:true}),
+    F('ElapsedTime(T0;"-hh:mm:ss")',"Race time",{bold:true,align:2,dynFmt:'"C(#1A7A4A);B"'}),
+    F(cnt(" AND [STARTED]"),"Started",{align:2}),
+    F(cnt(" AND [STARTED] AND [FINISHED]=0 AND [STATUS]=0"),"On course",{align:2,bold:true}),
+    F(cnt(" AND [FINISHED]=1"),"Finished",{align:2})];
+  if(withLeaders) fields.push(F(lead("m"),"1st man"),F(lead("f"),"1st woman"));
+  const sh=listShell(withLeaders?"03-Monitoring|Race Clock Dashboard":"Templates|Race Clock",
+    withLeaders?"Race clock — all contests":"Race time",fields,
+    [lvsOrder("CONTEST")],
+    [lvsFlt("BibContestRank","=","1"),lvsFlt("CONTEST","IN",timedIds.join(",")||"0")],0,withLeaders?11:14);
+  sh.EveryOtherLineGray=false;
+  if(!withLeaders){ sh.HeadLine1Show=0; sh.HeadLine2Show=0; }
+  return sh;
+}
+function buildPodiumTopTemplateLvs(depth,timedIds){
+  const sh=listShell("Templates|Podium Top","[MaleFemale] podium",[
+      lvsField("GenderRank","",{bold:true,align:2,dynFmt:fmtRank("GenderRank")}),
+      lvsField("BIB","Bib",{bold:true}),
+      lvsField("DisplayName","Name",{bold:true}),
+      lvsField("AGEGROUP1.NAME","Age group"),
+      lvsField("Finish.CHIP","Time",{bold:true,align:2,dynFmt:'"C(#1A7A4A);B"'})],
+    [{...lvsOrder("CONTEST.ORDERPOS"),Grouping:0},{...lvsOrder("CONTEST.NAME"),Grouping:1},lvsOrder("GenderRank")],
+    [lvsFlt("STATUS","=","0"),lvsFlt("GenderRank",">","0"),lvsFlt("GenderRank","<=",String(depth)),
+     lvsFlt("Finish.CHIP",">","0"),lvsFlt("CONTEST","IN",timedIds.join(",")||"0")],0,14,
+    `if([GenderRank]=1;"${FMT.GOLD}";if([GenderRank]=2;"${FMT.SILVER}";if([GenderRank]=3;"${FMT.BRONZE}";"")))`);
+  sh.HeadLine1Show=0; sh.EveryOtherLineGray=false;
+  return sh;
+}
+// Event-wide LED presenter: every contest's clock on top, men's and women's podium below
+function buildRaceDashboardPresenter(){
+  const key=Math.random().toString(36).slice(2,8)+Math.random().toString(36).slice(2,8);
+  const w=(item,left,top,width,height,filter,scroll,page,font)=>({ItemType:"list",ItemName:item,Left:left,Top:top,Width:width,Height:height,
+    Contests:[],Results:[],TimingPoints:[],Splits:[],ScrollMode:scroll,PageTime:page,FontSize:font,ScrollBar:0,
+    Filter:filter,ShowFilter:false,IgnoreManualPassings:false,Styles:null,Rotation:0,Details:null});
+  return {Name:"Race Dashboard",Key:key,Title:"Race Dashboard",Enabled:true,
+    EnabledFrom:"1900-01-01T00:00:00+00:00",EnabledTo:"2099-12-31T23:59:59+00:00",SwitchMode:"auto",AutoHideTabs:false,
+    Screens:[{Disabled:false,Title:"Race Dashboard",BackgroundColor:"",BackgroundImage:"",CSS:PRESENTER_CSS,
+      Windows:[
+        w("Templates|Race Clock",0,0,100,30,"","auto",8,150),
+        w("Templates|Podium Top",0,30,50,70,'[SEX]="m"',"auto",10,120),
+        w("Templates|Podium Top",50,30,50,70,'[SEX]="f"',"auto",10,120)],
+      LayoutMode:""}],
+    CSS:"",DisplayDimensions:{Width:0,Height:0}};
+}
+
+/* ============================================================
    PRESENTER FILE  (per-contest LED-screen layout)
    ============================================================ */
 function buildPresenterLvs(c){
@@ -2906,10 +2967,11 @@ function buildPresenterLvs(c){
       Windows:[
         // Main left panel: full on-course leaderboard with progress bar
         w("Templates|Live_withprogressbar",0,0,55,100,"","auto",10,120),
-        // Right top: Top 5 Males
-        w("Templates|Top5 Gender",55,0,45,50,'[SEX]="m"',"no",1,120),
-        // Right bottom: Top 5 Females
-        w("Templates|Top5 Gender",55,50,45,50,'[SEX]="f"',"no",10,100)
+        // Right: Top 5 men, Top 5 women
+        w("Templates|Top5 Gender",55,0,45,40,'[SEX]="m"',"no",1,120),
+        w("Templates|Top5 Gender",55,40,45,40,'[SEX]="f"',"no",10,100),
+        // Right bottom: this contest's race clock (ticks live)
+        w("Templates|Race Clock",55,80,45,20,"","no",1,200)
       ],
       LayoutMode:""
     }],
@@ -5275,6 +5337,13 @@ function assemblePack(zip,opts={}){
   zip.folder("Templates").file("Templates_Live_Data_Presenter.lvs",J(buildLiveDataPresenterTemplateLvs())); count++;
   zip.folder("Templates").file("Templates_Live_withprogressbar.lvs",J(buildLiveProgressBarTemplateLvs())); count++;
   zip.folder("Templates").file("Templates_Top5_Gender.lvs",J(buildTop5GenderTemplateLvs())); count++;
+  {
+    const tIds=state.lvs.contests.filter(isTimed).map(c=>c.id);
+    zip.folder("Templates").file("Templates_Race_Clock.lvs",J(raceClockRows(tIds,false))); count++;
+    zip.folder("Templates").file("Templates_Podium_Top.lvs",J(buildPodiumTopTemplateLvs(depth,tIds))); count++;
+    zip.folder("03-Monitoring").file("List_Race_Clock_Dashboard.lvs",J(raceClockRows(tIds,true))); count++;
+    if(ck("pkPresenter")&&tIds.length){ zip.folder("Presenters").file("Present_Race_Dashboard.lvs",J(buildRaceDashboardPresenter())); count++; }
+  }
 
   // ---- Pre-Race / Admin ----
   if(ck("pk01")){
