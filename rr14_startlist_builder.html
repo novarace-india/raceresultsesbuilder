@@ -557,6 +557,7 @@ ul.tight li{margin-bottom:3px}
               <option value="running">Running</option>
               <option value="cycling">Cycling</option>
               <option value="fitness">Fitness</option>
+              <option value="relay">Relay</option>
             </select>
           </div>
           <div id="cDistWrap"><label class="f">Distance label</label><input id="cDist" style="width:90px" placeholder="10K"></div>
@@ -2353,6 +2354,33 @@ function buildMissingReadsLvs(c){
     fields,liveOrderTiers(),filters,0,8,rowFmt);
 }
 
+/* ---- Sport profiles ----
+   running / relay: pace per km · cycling: speed in km/h · fitness: no pace, speed or bunch list.
+   fast / slow: km/h that colour a runner green (fast) or red (slow) in the pacing columns. */
+const SPORTS={
+  running:{label:"Running",fast:16,slow:8,leg:30},
+  cycling:{label:"Cycling",fast:40,slow:15,leg:60},
+  fitness:{label:"Fitness race",fast:0,slow:0,leg:null},
+  relay:{label:"Relay",fast:16,slow:8,leg:30}};
+// a sport from an event or contest name; "running" when nothing points elsewhere
+function guessSport(txt){
+  txt=String(txt||"");
+  if(/relay/i.test(txt)) return "relay";
+  if(/cycl|\bbike|\bride\b|velo|criterium|gran\s*fondo|\bmtb\b/i.test(txt)) return "cycling";
+  if(/hyfit|hyrox|fitness|deadly\s*dozen|obstacle|\bocr\b|station|crossfit/i.test(txt)) return "fitness";
+  return "running";
+}
+function sportOf(c){ return SPORTS[c&&c.sportType]?c.sportType:"running"; }
+function hasPace(c){ return sportOf(c)!=="fitness"; }
+// the one pace-or-speed column a results list shows for this sport (null for fitness)
+function paceOrSpeedField(c,fastFmt,slowFmt,label){
+  const sp=SPORTS[sportOf(c)]; if(!hasPace(c)) return null;
+  const dyn=`if([SPEED]>${sp.fast};"${fastFmt}";if([SPEED]>0 AND [SPEED]<${sp.slow};"${slowFmt}";""))`;
+  return sportOf(c)==="cycling"
+    ? lvsField('[SPEED] & " km/h"',label||"Speed",{align:2,dynFmt:dyn})
+    : lvsField('[PACE] & " /km"',label||"Pace",{dynFmt:dyn});
+}
+
 /* ---- 06. Bunch Movement & Pacing (per contest) ---- */
 function buildBunchMovementLvs(c){
   const F=lvsField,inSp=intermediateSplits(c);
@@ -2364,11 +2392,13 @@ function buildBunchMovementLvs(c){
   inSp.forEach(s=>fields.push(F(spx(s.name,"TOD"),`${s.name} (${distanceLabelKm(+s.dist/1000)})`)));
   fields.push(
     F("Finish.TOD","Finish TOD",{dynFmt:`if([Finish.Positive];"${FMT.FIN.replace('BG(#F0FFF4);','')}";"")` }));
-  if(c.sportType!=="fitness") fields.push(
+  if(hasPace(c)){ const sp=SPORTS[sportOf(c)]; fields.push(
     F('[PACE] & " /km"',"Pace",
-      {dynFmt:`if([SPEED]>16;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.DNF}";""))` }),
+      {dynFmt:`if([SPEED]>${sp.fast};"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<${sp.slow};"${FMT.DNF}";""))` }),
     F('[SPEED] & " km/h"',"Speed",{align:2,
-      dynFmt:`if([SPEED]>16;"${FMT.FIN};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.AMBER}";""))` }));
+      dynFmt:`if([SPEED]>${sp.fast};"${FMT.FIN};B";if([SPEED]>0 AND [SPEED]<${sp.slow};"${FMT.AMBER}";""))` }));
+    if(sportOf(c)==="cycling") fields.splice(fields.length-2,1);   // cyclists read speed, not pace
+  }
   return listShell(`03-Monitoring|${c.name}_Bunch_Pacing`,`Bunch Movement & Pacing — ${c.name}`,
     fields,[lvsOrder("STATUS"),...liveOrderTiers()],
     [lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STARTED","=","1")],0,10,
@@ -2460,7 +2490,7 @@ function buildDsqLvs(c){
     F("MaleFemale","Gender"), F("AGEGROUP1.NAME","Age Group"),
     F("Finish.GUN","Gun Time"), F("Finish.TEXT","Chip Time")
   ];
-  if(speedCheckOn) fields.push(F('[PACE] & " /km"',"Overall Pace"));
+  if(speedCheckOn) fields.push(sportOf(c)==="cycling"?F('[SPEED] & " km/h"',"Overall Speed"):F('[PACE] & " /km"',"Overall Pace"));
 
   // Per-leg: intermediate split TOD + leg speed for every consecutive pair
   for(let i=1;i<allSp.length;i++){
@@ -2515,8 +2545,7 @@ function buildFinalResultsLvs(c){
     F("Finish.GUN","Gun Time"),
     F('if([Finish.CHIP.TEXT] > 0;[Finish.CHIP.TEXT];[STATUS.TEXT])',"Chip Time",
       {bold:true,dynFmt:`if([STATUS]=0 AND [Finish.CHIP.TEXT]>0;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([STATUS]=3;"${FMT.DNF}";if([STATUS]=4;"${FMT.DNS}";if([STATUS]=2;"${FMT.DSQ}";""))))` })];
-  if(c.sportType!=="fitness") fields.push(F('[PACE] & " /km"',"Pace",
-      {dynFmt:`if([SPEED]>16;"${FMT.FIN.replace('BG(#F0FFF4);','')};B";if([SPEED]>0 AND [SPEED]<8;"${FMT.DNF}";""))` }));
+  { const pf=paceOrSpeedField(c,FMT.FIN.replace('BG(#F0FFF4);','')+";B",FMT.DNF); if(pf) fields.push(pf); }
   fields.push(F("Start.TOD","Start TOD"));
   inSp.forEach(s=>{
     fields.push(F(spx(s.name,"TEXT"),s.name,
@@ -4043,6 +4072,7 @@ function parseSesEvent(db,fileName){
     toolLists:new Set(sesRows(db,"select Name,Value from settings where Name like 'List\\_%' escape '\\'").filter(r=>/RR14 Builder/i.test(String(r.Value))).map(r=>String(r.Name).slice(5).toLowerCase())),
     presenters:sesRows(db,"select Name from settings where Name like 'Presenter\\_%' escape '\\'").map(r=>String(r.Name).slice(10)),
     listIssues:auditSesLists(sesRows(db,"select Name,Value from settings where Name like 'List\\_%' escape '\\'"),contests),
+    teamScores:sesHas(db,"teamScores")?sesRows(db,"select Name from teamScores order by ID").map(r=>String(r.Name)):[],
     teamScoreId:sesHas(db,"teamScores")?(+(sesRows(db,"select min(ID) id from teamScores")[0]||{}).id||null):null,
     participants:Object.values(counts).reduce((a,b)=>a+b,0),
   };
@@ -5414,7 +5444,7 @@ function assemblePackInner(zip,opts={}){
     // 05 – Missing Reads (only meaningful with splits)
     if(ck("pk05") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_05_${s}_Missing_Reads.lvs`,J(buildMissingReadsLvs(c))); count++; }
     // 06 – Bunch Movement (only meaningful with splits)
-    if(ck("pk06") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_06_${s}_Bunch_Pacing.lvs`,J(buildBunchMovementLvs(c))); count++; }
+    if(ck("pk06") && c.splits.length>=2 && hasPace(c)){ zip.folder("03-Monitoring").file(`List_06_${s}_Bunch_Pacing.lvs`,J(buildBunchMovementLvs(c))); count++; }
     // 07 – Raw Data Inspection (only meaningful with splits)
     if(ck("pk07") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_07_${s}_Raw_Data_Inspection.lvs`,J(buildRawDataLvs(c))); count++; }
     // 13 – Final Full Results
@@ -5449,7 +5479,7 @@ function assemblePackInner(zip,opts={}){
 
   // ---- Results / Podiums ----
   // the team list reads TS<n> — only when the event file has a team score (otherwise every column is empty)
-  if(ck("pk14")&&(!state.ses||state.ses.teamScoreId)){ zip.folder("07-Teams").file("List_14_Team_Corporate_Results.lvs",J(TF(buildTeamResultsLvs()))); count++; }
+  if(ck("pk14")&&state.teamResults!==false&&(!state.ses||state.ses.teamScoreId)){ zip.folder("07-Teams").file("List_14_Team_Corporate_Results.lvs",J(TF(buildTeamResultsLvs()))); count++; }
 
   // ---- System / Tech ----
   if(ck("pk15")){ const tps=buildTimingPointStatisticsLvs(timedContests); if(tps){ zip.folder("03-Monitoring").file("List_15_Timing_Point_Statistics.lvs",J(tps)); count++; } }
@@ -5603,7 +5633,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
   const db=new SQL.Database(bytes);
   const done={lists:0,replaced:0,kept:0,rankings:0,agFilter:false,udfs:0,fields:0,notes:[],presenterNames:[]};
   const writtenSettings=new Set(), touchedRankings=new Set(), newFieldIds=new Set(), bkIds=new Set();
-  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set(), touchedExporters=new Set(), droppedFieldIds=new Set();
+  const dropSplitIds=new Set(), dropRuleIds=new Set(), dropResIds=new Set(), touchedExporters=new Set(), droppedFieldIds=new Set(), droppedTeamIds=new Set();
   try{
     db.run("BEGIN");
     const one=(sql,p)=>{ const st=db.prepare(sql); try{ st.bind(p||[]); return st.step()?st.getAsObject():null; } finally{ st.free(); } };
@@ -5783,6 +5813,33 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       }
       done.fieldsRemoved=now.map(f=>f.name);
     }
+    // no team results wanted: remove the team-result lists (name says "team" and they read TS<n>.…)
+    // unless a presenter or another list shows them, then every team score nothing else reads
+    if(state.teamResults===false && one("SELECT name FROM sqlite_master WHERE type='table' AND name='teamScores'")){
+      const q=(sql,p)=>{ const r=db.exec(sql,p||[])[0]; return r?r.values.map(v=>Object.fromEntries(r.columns.map((c,i)=>[c,v[i]]))):[]; };
+      const sets=q("SELECT ID,Name,Value FROM settings").map(r=>({id:+r.ID,name:String(r.Name),v:String(r.Value??"")}));
+      // team lists and certificates; the *Order settings only sort items, so they don't count as a use
+      const isOrder=n=>/Order$/i.test(n)&&!/^(List|Certificate)_/.test(n);
+      const teamItems=sets.filter(r=>/^(List|Certificate)_/.test(r.name)&&/team/i.test(r.name)&&/\bTS\d+\./i.test(r.v));
+      const tl=new Set(teamItems.map(r=>r.id)), gone=[], goneNames=new Set();
+      teamItems.forEach(r=>{
+        const ln=r.name.slice(r.name.indexOf("_")+1), kind=r.name.startsWith("List_")?"list":"certificate";
+        if(sets.some(o=>!tl.has(o.id)&&!isOrder(o.name)&&o.v.includes(ln))){ (done.teamKept=done.teamKept||[]).push(`${kind} ${ln} (shown in a presenter or another list)`); return; }
+        db.run("DELETE FROM settings WHERE ID=?",[r.id]); writtenSettings.add(r.name.toLowerCase()); gone.push(ln); goneNames.add(ln);
+        if(kind==="certificate"){ const mod="CertificateModID_"+ln; db.run("DELETE FROM settings WHERE Name=?",[mod]); writtenSettings.add(mod.toLowerCase()); }   // its version stamp
+      });
+      // take the removed names out of the order settings (one name per line)
+      sets.filter(o=>isOrder(o.name)).forEach(o=>{
+        const lines=o.v.split(/\r?\n/), keep=lines.filter(l=>!goneNames.has(l));
+        if(keep.length!==lines.length){ db.run("UPDATE settings SET Value=?, RandomVersionID=? WHERE ID=?",[keep.join(o.v.includes("\r\n")?"\r\n":"\n"),rndVersion(),o.id]); writtenSettings.add(o.name.toLowerCase()); }
+      });
+      const corpus=sesTextCorpus(db), scoresGone=[];
+      q("SELECT ID,Name FROM teamScores").forEach(t=>{
+        if(new RegExp(`\\bTS${+t.ID}\\.`,"i").test(corpus)){ (done.teamKept=done.teamKept||[]).push(`team score ${t.Name} (TS${t.ID} is still used)`); return; }
+        db.run("DELETE FROM teamScores WHERE ID=?",[t.ID]); droppedTeamIds.add(+t.ID); scoresGone.push(String(t.Name));
+      });
+      done.teamRemoved={lists:gone,scores:scoresGone};
+    }
     db.run("COMMIT");
   }catch(e){ try{ db.run("ROLLBACK"); }catch(_){} db.close(); throw e; }
   const out=db.export(); db.close();
@@ -5801,6 +5858,7 @@ function writeEventFile(SQL,bytes,m,files,keepMine){
       if(t==="rawdatarules") skip=r=>bkIds.has(+r.ResultID)||dropRuleIds.has(+r.ID);
       if(t==="splits") skip=r=>dropSplitIds.has(+r.ID);
       if(t==="exporters") skip=r=>touchedExporters.has(+r.ID);
+      if(t==="teamScores") skip=r=>droppedTeamIds.has(+r.ID);
       if(t==="times"||t==="overwriteValues") skip=r=>dropResIds.has(+r.ResultID);
       if(tableSnapshot(a,t,skip)!==tableSnapshot(b,t,skip)) problems.push(t);
     });
@@ -6068,6 +6126,12 @@ gotoStep(1);
   #easy .opt b{display:block}
   #easy .opt span{color:var(--mute);font-size:14px}
   #easy .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  #easy .opts.four{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  #easy details.more{margin-top:14px}
+  #easy details.more summary{cursor:pointer;font-weight:600;color:var(--ink)}
+  #easy .sportrows{display:grid;gap:8px;margin-top:10px}
+  #easy .sportrows label{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#fff}
+  #easy .sportrows select{font:inherit;padding:4px 8px;border:1.5px solid var(--line);border-radius:6px;background:#fff}
   #easy .stepper{display:inline-flex;align-items:center;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
   #easy .stepper button{width:40px;height:40px;border:0;background:#fff;font-size:20px;cursor:pointer}
   #easy .stepper output{width:48px;text-align:center;font:700 24px/40px "Barlow Condensed",sans-serif}
@@ -6132,9 +6196,30 @@ gotoStep(1);
 
       <div class="panel q">
         <h2>Which contests are timed?</h2>
-        <p>Tap a bib to switch it. Contests without chip timing only get start lists and statistics.</p>
+        <p>Tap a bib to switch it. Lists are made for timed contests only; a contest without chip timing gets none.</p>
         <div class="bibs" id="ezBibs"></div>
         <ul class="warnlist" id="ezWarn"></ul>
+      </div>
+
+      <div class="panel q">
+        <h2>What sport is this event?</h2>
+        <p>Decides what the results lists show: pace for runners, speed for cyclists, and no pace or pacing list for a fitness race.</p>
+        <div class="opts four" id="ezSport">
+          <label class="opt"><input type="radio" name="ezSport" value="running"><div><b>Running</b><span>Road race, marathon, trail or ultra. Pace per km.</span></div></label>
+          <label class="opt"><input type="radio" name="ezSport" value="cycling"><div><b>Cycling</b><span>Speed in km/h instead of pace.</span></div></label>
+          <label class="opt"><input type="radio" name="ezSport" value="fitness"><div><b>Fitness race</b><span>Stations, no pace or distance columns.</span></div></label>
+          <label class="opt"><input type="radio" name="ezSport" value="relay"><div><b>Relay</b><span>Runners share legs. Team results are usually wanted.</span></div></label>
+        </div>
+        <details class="more" id="ezSportMore"><summary>One contest is a different sport</summary><div class="sportrows" id="ezSportRows"></div></details>
+      </div>
+
+      <div class="panel q">
+        <h2>Do you want team results?</h2>
+        <p id="ezTeamNote">Club or corporate teams ranked on their members' times.</p>
+        <div class="opts row" id="ezTeam">
+          <label class="opt"><input type="radio" name="ezTeam" value="no"><div><b>No team results</b></div></label>
+          <label class="opt"><input type="radio" name="ezTeam" value="yes"><div><b>Yes, rank teams</b></div></label>
+        </div>
       </div>
 
       <div class="panel q">
@@ -6241,6 +6326,17 @@ gotoStep(1);
       `${s.lists.size} lists already in the file`].join(" · ");
     s.contests.forEach(c=>{ if(c.timed===undefined) c.timed=!/non[\s_-]*timed|un[\s_-]*timed|not[\s_-]*timed/i.test(c.name)&&(c.splits.length>=2||c.specialRules>0); });
     renderBibs();
+    // sport: guessed from the event name, a contest whose own name says otherwise keeps its own
+    const ev=guessSport(s.eventName||s.fileName);
+    document.querySelector(`input[name=ezSport][value=${ev}]`).checked=true;
+    s.contests.forEach(c=>{ const g=guessSport(c.name); c._sport=g!=="running"&&g!==ev?g:""; });
+    renderSportRows();
+    document.querySelectorAll("input[name=ezSport]").forEach(r=>r.onchange=()=>{ if(!teamTouched) setTeam(r.value==="relay"); });
+    const ts=s.teamScores||[];
+    $e("ezTeamNote").textContent="Club or corporate teams ranked on their members' times."+(ts.length
+      ?` Your file has ${ts.length} team score${ts.length===1?"":"s"} (${ts.join(", ")}). With No, they and their team lists are removed from the copy, unless something else still uses them.`:"");
+    teamTouched=false; setTeam(ev==="relay");
+    document.querySelectorAll("input[name=ezTeam]").forEach(r=>r.onchange=()=>{ teamTouched=true; });
     // podium: default to what the file already does; a custom rule is kept unless changed
     const f=s.rankings.get("agegrouprank1"), excl=f!=null&&/genderrank\]?\s*>\s*\d/i.test(f);
     const custom=false;   // the file's rule is read by meaning (overall winners excluded or not); only a different answer rewrites it
@@ -6267,6 +6363,15 @@ gotoStep(1);
         return `<label class="chip" title="${esc(keep?"May be filled during the event by an expo or bib app — ticked only if you are sure":f.reason)}"><input type="checkbox" data-id="${f.id}"${tick?" checked":""}>${esc(f.name)}${/copy/.test(f.reason)?" <small>(empty copy)</small>":keep?" <small>(event-day field?)</small>":""}</label>`; }).join("");
     }
   }
+  let teamTouched=false;
+  function setTeam(yes){ document.querySelector(`input[name=ezTeam][value=${yes?"yes":"no"}]`).checked=true; }
+  function renderSportRows(){
+    const s=state.ses, opt=(v,l,c)=>`<option value="${v}"${c._sport===v?" selected":""}>${l}</option>`;
+    const timed=s.contests.filter(c=>c.timed!==false);
+    $e("ezSportRows").innerHTML=timed.map(c=>`<label><span>${esc(c.name)}</span><select data-id="${c.id}">${opt("","Same as the event",c)}${Object.entries(SPORTS).map(([v,x])=>opt(v,x.label,c)).join("")}</select></label>`).join("");
+    $e("ezSportRows").querySelectorAll("select").forEach(sel=>sel.onchange=()=>{ s.contests.find(c=>String(c.id)===sel.dataset.id)._sport=sel.value; });
+    if(timed.some(c=>c._sport)) $e("ezSportMore").open=true;
+  }
   function renderBibs(){
     const s=state.ses, warn=[];
     $e("ezBibs").innerHTML=s.contests.map((c,i)=>{
@@ -6278,7 +6383,7 @@ gotoStep(1);
         <div class="no">${esc(String(c.id))}</div><div class="nm">${esc(c.name)}</div><div class="meta">${esc(meta)}</div>
         <span class="tag">${c.timed===false?"Not timed":"Timed"}</span></label>`;
     }).join("");
-    $e("ezBibs").querySelectorAll("input").forEach(b=>b.onchange=()=>{ s.contests[+b.dataset.i].timed=b.checked; renderBibs(); });
+    $e("ezBibs").querySelectorAll("input").forEach(b=>b.onchange=()=>{ s.contests[+b.dataset.i].timed=b.checked; renderBibs(); renderSportRows(); });
     $e("ezWarn").innerHTML=warn.map(w=>`<li>${esc(w)}</li>`).join("");
   }
   const step=d=>{ const v=Math.min(10,Math.max(1,(+$e("ezDepth").value||3)+d)); $e("ezDepth").value=$e("ezDepth").textContent=v; };
@@ -6290,10 +6395,15 @@ gotoStep(1);
     const btn=$e("ezBuild"); $e("ezErr2").innerHTML="";
     const s=state.ses, pod=document.querySelector("input[name=ezPod]:checked")?.value||"overall_ag";
     state.podium=pod; state.keepAgRule=false;
+    const ev=document.querySelector("input[name=ezSport]:checked")?.value||"running";
+    s.contests.forEach(c=>{ const sp=c._sport||ev; c.sportType=sp; c.legSpeedThreshold=SPORTS[sp].leg; });
+    state.eventSport=ev;
+    state.teamResults=document.querySelector("input[name=ezTeam]:checked")?.value==="yes";
     $e("pkDepth").value=$e("ezDepth").value;
     ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkTimer","pkBackup"]
       .forEach(id=>{ const el=$e(id); if(el) el.checked=true; });
     $e("pkChip").checked=document.querySelector("input[name=ezChip]:checked")?.value==="yes";
+    $e("pk14").checked=state.teamResults;
     state.fieldCleanup=new Set([...document.querySelectorAll("#ezFields input:checked")].map(b=>+b.dataset.id));
     btn.disabled=true; btn.textContent="Building…";
     try{
@@ -6317,11 +6427,12 @@ gotoStep(1);
         [done.udfs,"formula fields","TM_… fields the lists use"],[done.presenters||0,"LED presenters",(done.presenterNames||[]).join(", ")],
         [done.rankings+(done.fields||0),"rankings & fields added",done.agFilter?"age-group rule set to your answer":""],
         [done.exporters?done.exporters.fixed.length+done.exporters.added.length+done.exporters.removed.length+done.exporters.ok:0,"SMS & WhatsApp exporters",done.exporters?[`${done.exporters.fixed.length} corrected`,done.exporters.removed.length?`${done.exporters.removed.length} removed (not timed)`:"",`${done.exporters.ok} already right`,done.exporters.missing.length?`${done.exporters.missing.length} missing (see below)`:""].filter(Boolean).join(" · "):""],
+        [done.teamRemoved?done.teamRemoved.lists.length+done.teamRemoved.scores.length:0,"team items removed",done.teamRemoved?[...done.teamRemoved.scores.map(x=>"score "+x),...done.teamRemoved.lists.map(x=>x.split("|").pop())].slice(0,5).join(", "):""],
         [(done.fieldsRemoved||[]).length,"unused fields removed",(done.fieldsRemoved||[]).slice(0,6).join(", ")+((done.fieldsRemoved||[]).length>6?" …":"")],
         [(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0),"items removed",`not-timed contests: ${done.droppedSplits||0} splits · ${done.droppedResults||0} special results · ${done.droppedRules||0} rules`]];
       $e("ezResult").innerHTML=tiles.filter(t=>t[0]>0||t[1]==="lists written").map(([n,l,sub])=>`<div><b>${n}</b>${esc(l)}<br><span>${esc(sub)}</span></div>`).join("");
       const cleaned=(done.droppedSplits||0)+(done.droppedResults||0)+(done.droppedRules||0);
-      $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agOldLists?`; ${done.agOldLists.length} list${done.agOldLists.length===1?"":"s"} from an earlier build now filter and sort age groups by ID`:"")+(done.agRankings?`; age-group rankings now group by age group ID instead of name (${done.agRankings.join("; ")})`:"")+((done.fieldsRemoved||[]).length?`; ${done.fieldsRemoved.length} unused, empty additional field${done.fieldsRemoved.length===1?" was":"s were"} removed`:"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
+      $e("ezChecked").textContent="Every participant, raw read, contest, age group and setting you had is still exactly the same in the copy. Only the items above were added"+(cleaned?", and the splits and special results of the contests you marked not timed were removed":"")+(done.agOldLists?`; ${done.agOldLists.length} list${done.agOldLists.length===1?"":"s"} from an earlier build now filter and sort age groups by ID`:"")+(done.agRankings?`; age-group rankings now group by age group ID instead of name (${done.agRankings.join("; ")})`:"")+(done.teamRemoved&&(done.teamRemoved.lists.length+done.teamRemoved.scores.length)?`; you chose no team results, so ${[done.teamRemoved.scores.length?`${done.teamRemoved.scores.length} team score${done.teamRemoved.scores.length===1?"":"s"}`:"",done.teamRemoved.lists.length?`${done.teamRemoved.lists.length} team list${done.teamRemoved.lists.length===1?"":"s"} and certificate${done.teamRemoved.lists.length===1?"":"s"}`:""].filter(Boolean).join(" and ")} were removed`:"")+(done.teamKept&&done.teamKept.length?` (kept because still used: ${done.teamKept.join("; ")})`:"")+((done.fieldsRemoved||[]).length?`; ${done.fieldsRemoved.length} unused, empty additional field${done.fieldsRemoved.length===1?" was":"s were"} removed`:"")+(done.agFilter?"; the age-group ranking rule was set to your podium answer.":".")+(done.notes.length?" "+done.notes.join(" "):"");
       const ex=done.exporters;
       $e("ezExporters").innerHTML=ex&&(ex.fixed.length||ex.added.length||ex.removed.length||ex.skipped.length||ex.missing.length)
         ?`<h4>SMS &amp; WhatsApp finisher exporters</h4><ul>${[
