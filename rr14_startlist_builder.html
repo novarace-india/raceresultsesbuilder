@@ -541,8 +541,8 @@ ul.tight li{margin-bottom:3px}
       <div class="card hidden" id="timedCard">
         <h3>Which contests are timed?</h3>
         <p style="color:var(--dim);font-size:12px;margin-bottom:12px">A <b>timed</b> contest gets the full set of
-          timing, results and podium lists. A <b>not timed</b> contest (e.g. a fun run with no chip timing) gets only
-          its start list and participant statistics, and is left out of DNS / DNF / finish / podium lists.
+          timing, results and podium lists. A <b>not timed</b> contest (e.g. a fun run with no chip timing) gets no
+          lists at all: every list is built for the timed contests only.
           Splits and timing points are taken from your event file.</p>
         <div id="timedRows" style="display:flex;flex-direction:column;gap:8px"></div>
       </div>
@@ -1942,7 +1942,7 @@ function buildDataIssueSummaryLvs(){
       rows.push([c.name,"No date of birth",`[CONTEST]=${id} AND [DATEOFBIRTH]=""`]);
     }
   });
-  rows.push(["No valid contest","Wrong contest (ID not in this event)",state.lvs.contests.map(c=>`[CONTEST]<>${c.id}`).join(" AND ")]);
+  rows.push(["No valid contest","Wrong contest (ID not in this event)",allContests().map(c=>`[CONTEST]<>${c.id}`).join(" AND ")]);
   const count=chooseN(rows.map(r=>DCOUNT(r[2])));
   const bibs=chooseN(rows.map(r=>`left(DConcat("[BIB] & "" """;"${rrdq(r[2])}");80)`));
   return repRowList("01-PreRace|Data Issue Summary","Missing / invalid data summary",[
@@ -2995,8 +2995,8 @@ ${line}
 
 TIMED:      ${ses.contests.filter(c=>c.timed!==false).map(c=>c.id+" · "+c.name).join(", ")||"(none)"}
 NOT TIMED:  ${ses.contests.filter(c=>c.timed===false).map(c=>c.id+" · "+c.name).join(", ")||"(none)"}
-  Not-timed contests only get pre-race lists, and are filtered out of the
-  event-wide timing lists (DNS, DNF, finish ticker, podiums, dashboards).
+  Lists are built for TIMED contests only. Not-timed contests get no lists,
+  and every list filters them out (CONTEST <> id).
 
 PODIUM:     ${state.podium==="overall_ag"?"Overall and age category separately (overall top 3 per gender are not repeated in age categories)":"Age category only (no overall podium list)"}
   AgeGroupRank1 filter for this choice: ${AG_FILTER[state.podium]}${sesAgRankMismatch()!=null?`
@@ -4126,8 +4126,8 @@ function renderSesCard(){
 }
 
 /* ---- Timed / not timed (event-file mode) ----
-   c.timed: true | false | undefined (not answered yet). Not-timed contests get only their
-   pre-race lists, and are filtered out (CONTEST <> id) of the event-wide timing lists. */
+   c.timed: true | false | undefined (not answered yet). Not-timed contests get no lists:
+   assemblePack builds every list for the timed contests only, and adds CONTEST <> id to each. */
 const AG_FILTER={overall_ag:"[FINISHED] AND [STATUS]=0 AND [GenderRank]>3", ag_only:"[FINISHED] AND [STATUS]=0"};
 // Does the event file's AgeGroupRank1 match the chosen podium rule?
 function sesAgRankMismatch(){
@@ -4150,8 +4150,9 @@ function renderPodiumCard(){
 }
 function untimedUnanswered(){ return state.ses ? state.lvs.contests.filter(c=>c.timed===undefined) : []; }
 function isTimed(c){ return !state.ses || c.timed!==false; }
+function allContests(){ return state.lvs.allContests||state.lvs.contests; }
 function untimedFilters(){
-  return state.ses ? state.lvs.contests.filter(c=>c.timed===false).map(c=>lvsFlt("CONTEST","<>",String(c.id))) : [];
+  return state.ses ? allContests().filter(c=>c.timed===false).map(c=>lvsFlt("CONTEST","<>",String(c.id))) : [];
 }
 function renderTimedCard(){
   const card=$("#timedCard");
@@ -5258,7 +5259,17 @@ function agIdPack(z){
   }});
 }
 
+/* From an event file, lists are built for TIMED contests only: every builder sees just the
+   timed contests, and every list also gets CONTEST <> id for each not-timed contest. */
 function assemblePack(zip,opts={}){
+  if(!state.ses || state.lvs.allContests) return assemblePackInner(zip,opts);
+  const all=state.lvs.contests;
+  if(untimedUnanswered().length) return assemblePackInner(zip,opts);   // shows the "mark each contest" prompt
+  state.lvs.allContests=all; state.lvs.contests=all.filter(isTimed);
+  try{ return assemblePackInner(zip,opts); }
+  finally{ state.lvs.contests=all; delete state.lvs.allContests; }
+}
+function assemblePackInner(zip,opts={}){
   zip=agIdPack(zip);
   // Split validation only gates the Splits LVS files, not output lists
   const idErrs=lvsContestIdErrors();
@@ -5275,11 +5286,24 @@ function assemblePack(zip,opts={}){
   }
   // Event-wide timing lists leave out not-timed contests (CONTEST <> id)
   const notTimed=untimedFilters();
-  const TF=o=>{ if(notTimed.length) o.Filters=[...(o.Filters||[]),...notTimed]; return o; };
+  const TF=o=>o;   // J adds the not-timed filters to every list
   const timedContests=state.lvs.contests.filter(isTimed);
   const ses=state.ses;
   const listNames=[];   // every output list name in the pack — checked against the event file
-  const J=o=>{ if(o&&o.ListName) listNames.push(o.ListName); return JSON.stringify(o,null,1); };
+  const sameF=(a,b)=>a.Expression1===b.Expression1&&a.Operator===b.Operator&&a.Expression2===b.Expression2;
+  const J=o=>{
+    if(o&&o.ListName){
+      listNames.push(o.ListName);
+      // every list leaves out not-timed contests — except one-row-per-stat lists (their single
+      // representative participant row must stay; their stats are counted per timed contest)
+      const repRow=(o.Filters||[]).some(f=>/^\[BIB\]=DMin\("\[BIB\]";"\[BIB\]>0"\)$/.test(f.Expression1||""));
+      if(notTimed.length && Array.isArray(o.Fields) && !repRow){
+        o.Filters=o.Filters||[];
+        notTimed.forEach(f=>{ if(!o.Filters.some(x=>sameF(x,f))) o.Filters.push({...f}); });
+      }
+    }
+    return JSON.stringify(o,null,1);
+  };
   const safe=sanitizeFileName;
   const ck=id=>document.getElementById(id)?.checked;
   const depth=Math.max(1,parseInt($("#pkDepth").value||"3",10));
