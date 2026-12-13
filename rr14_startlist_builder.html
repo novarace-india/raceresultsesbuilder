@@ -716,6 +716,9 @@ ul.tight li{margin-bottom:3px}
             <label class="list-item"><input type="checkbox" id="pk12" checked>
               <div class="list-info"><span class="list-num">12 · PODIUM</span><span class="list-name">Age Group Podiums</span><span class="list-desc">Deep awards breakdown by AG — overall winners excluded to avoid double-dipping. For any contest with Age Groups configured, all its categories are emitted in ONE printable list (a page break before each age group).</span></div>
             </label>
+            <label class="list-item"><input type="checkbox" id="pk12r" checked>
+              <div class="list-info"><span class="list-num">12 · PODIUM</span><span class="list-name">Category Readiness <span class="list-tag">before the podium</span></span><span class="list-desc">Has everyone in the category finished? One summary row per contest × gender × age group (eligible · finished · on course · no read yet · DNF/DNS/DSQ → READY / WAIT / CHECK), plus a per-contest list of every runner in each category with their state and where they were last seen, and a list of runners with no age group or no gender to fix first.</span></div>
+            </label>
             <label class="list-item"><input type="checkbox" id="pk13" checked>
               <div class="list-info"><span class="list-num">13 · RESULTS</span><span class="list-name">Final Full Results</span><span class="list-desc">Official classification — Overall/Gender/AG ranks, all splits, final time, pace <span class="list-tag">per contest</span></span></div>
             </label>
@@ -1920,6 +1923,102 @@ function noPrizeAgeGroupIds(c){
   return effectiveAgeGroups(c).filter(ag=>/no\s*prize|no\s*award|non[\s-]*prize/i.test(ag.name) && ag.id!=null && ag.id!=="").map(ag=>+ag.id);
 }
 function setFilter(o,expr1,value){ const f=o.Filters.find(x=>x.Expression1===expr1); if(f) f.Expression2=value; }
+
+/* ============================================================
+   PODIUM READINESS — before handing out a category's podium, has everyone eligible in it
+   finished or been given a status? Category = contest × gender × age group (by AGEGROUP1.ID).
+   State of a runner (STATUS 2 DSQ, 3 DNF, 4 DNS):
+     Finished    STATUS=0 AND FINISHED=1
+     On course   STATUS=0 AND STARTED=1 AND FINISHED=0   → podium can still change: WAIT
+     No read yet STATUS=0 AND STARTED=0                  → late starter or no-show: CHECK (set DNS?)
+   "No prize" age groups are left out (same rule as the Age Group Podiums).
+   ============================================================ */
+const PR_ST={FIN:"[STATUS]=0 AND [FINISHED]=1", ONC:"[STATUS]=0 AND [STARTED]=1 AND [FINISHED]=0", NOREAD:"[STATUS]=0 AND [STARTED]=0"};
+function prStateExpr(){
+  return `if([STATUS]=2;"DSQ";if([STATUS]=3;"DNF";if([STATUS]=4;"DNS";if([STATUS]<>0;[STATUS.TEXT];if([FINISHED]=1;"Finished";if([STARTED]=1;"On course";"No read yet"))))))`;
+}
+function prStateFmt(){
+  return `if([STATUS]=2;"${FMT.DSQ}";if([STATUS]=3;"${FMT.DNF}";if([STATUS]=4;"${FMT.DNS}";if([STATUS]<>0;"${FMT.DNS}";if([FINISHED]=1;"${FMT.FIN};B";if([STARTED]=1;"${FMT.AMBER};B";"${FMT.RED};B"))))))`;
+}
+// open items first (on course, no read), then finishers in age-group order, then DNF / DNS / DSQ
+const PR_SORT='if([STATUS]=0 AND [STARTED]=1 AND [FINISHED]=0;1;if([STATUS]=0 AND [STARTED]=0;2;if([STATUS]=0;3;if([STATUS]=3;4;if([STATUS]=4;5;6)))))';
+
+/* Event-wide summary: one row per timed contest × gender × age group that runners actually have
+   (row = lowest [ID] in the category, same pattern as Age Group Statistics). */
+function buildPodiumReadinessLvs(timed,depth=3){
+  const grp=`"[CONTEST]=" & [CONTEST] & " AND [SEX]=""" & [SEX] & """ AND [AGEGROUP1.ID]=" & [AGEGROUP1.ID]`;
+  const K=extra=>`DCount(${grp}${extra?` & " AND ${rrdq(extra)}"`:""})`;
+  const all=K(""), fin=K(PR_ST.FIN), onc=K(PR_ST.ONC), nor=K(PR_ST.NOREAD);
+  const VERDICT=`if([AGEGROUP1.ID]=0;"NO AGE GROUP - fix DOB";if([SEX]="";"NO GENDER - fix";if(${onc}>0;"WAIT - " & ${onc} & " on course";if(${nor}>0;"CHECK - " & ${nor} & " no read (DNS?)";if(${fin}=0;"NO FINISHERS";"READY")))))`;
+  const VFMT=`if([AGEGROUP1.ID]=0 OR [SEX]="";"${FMT.RED};B";if(${onc}>0;"${FMT.AMBER};B";if(${nor}>0;"${FMT.RED};B";if(${fin}=0;"${FMT.DNS}";"${FMT.FIN};B"))))`;
+  const noPrize=[...new Set(timed.flatMap(noPrizeAgeGroupIds))];
+  return listShell("04-Podium|00 Category Readiness",
+    `PODIUM READINESS — every category: READY = all eligible runners finished or have DNS/DNF/DSQ · WAIT = still on course · CHECK = no read yet`,[
+      lvsField("CONTEST.NAME","Contest",{bold:true}),
+      lvsField('if([SEX]="";"—";[MaleFemale])',"Gender"),
+      lvsField('if([AGEGROUP1.ID]=0;"No age group";[AGEGROUP1.NAME])',"Age group",{bold:true}),
+      lvsField(all,"Eligible",{align:2,bold:true}),
+      lvsField(fin,"Finished",{align:2,dynFmt:`"${FMT.FIN}"`}),
+      lvsField(onc,"On course",{align:2,dynFmt:`if(${onc}>0;"${FMT.AMBER};B";"")`}),
+      lvsField(nor,"No read yet",{align:2,dynFmt:`if(${nor}>0;"${FMT.RED};B";"")`}),
+      lvsField(K("[STATUS]=3"),"DNF",{align:2}),
+      lvsField(K("[STATUS]=4"),"DNS",{align:2}),
+      lvsField(K("[STATUS]=2"),"DSQ",{align:2}),
+      lvsField(K("[STATUS]<>0 AND [STATUS]<>2 AND [STATUS]<>3 AND [STATUS]<>4"),"OOC / other",{align:2,color:"#7A8594"}),
+      lvsField(`if(${fin}<${depth};${fin};${depth}) & " of ${depth}"`,"Podium places",{align:2,color:"#7A8594"}),
+      lvsField(VERDICT,"Podium",{bold:true,dynFmt:VFMT})],
+    [lvsOrder("CONTEST",0,1),Object.assign(lvsOrder("MaleFemale"),{Descending:true}),lvsOrder("if([AGEGROUP1.ID]=0;1;0)"),lvsOrder("AGEGROUP.ORDERPOS"),lvsOrder("AGEGROUP1.ID")],
+    [lvsFlt("CONTEST","IN",timed.map(c=>c.id).join(",")),
+     ...(noPrize.length?[lvsFlt("AGEGROUP1.ID","NIN",noPrize.join(","))]:[]),
+     lvsFlt("ID","=",`DMin("[ID]";${grp})`)],0,10);
+}
+
+/* Runners who can't be placed in any age-group podium: no age group (no DOB, or an age that fits
+   none of the contest's groups) or no gender. Finishers first, in gender-rank order — those can
+   change a podium once fixed. */
+function buildCategoryFixesLvs(timed){
+  const ISSUE=`if([SEX]="";"no gender; ";"") & if([AGEGROUP1.ID]=0;if([DATEOFBIRTH]="";"no date of birth; ";"age " & [AGE] & " fits no age group of this contest; ");"")`;
+  return listShell("04-Podium|00 Category Fixes",
+    "CATEGORY FIXES — no age group or no gender: these runners are left out of the age-group podium until fixed (finishers first)",[
+      lvsField("BIB","Bib",{bold:true}),
+      lvsField("FLNAME","Name"),
+      lvsField("CONTEST.NAME","Contest"),
+      lvsField('if([SEX]="";"—";[MaleFemale])',"Gender"),
+      lvsField("DATEOFBIRTH","DOB"),
+      lvsField('if([DATEOFBIRTH]="";"";[AGE])',"Age",{align:2}),
+      lvsField(ISSUE,"Fix",{bold:true,color:"#C0392B"}),
+      lvsField(prStateExpr(),"State",{bold:true,dynFmt:prStateFmt()}),
+      lvsField('if([GenderRank]>0;[GenderRank];"")',"Gender pos",{align:2,dynFmt:fmtRank("GenderRank")}),
+      lvsField('if([FINISHED]=1;[Finish.CHIP];"")',"Chip time"),
+      lvsField("CELLPHONE","Phone",{color:"#7A8594"})],
+    [lvsOrder("CONTEST",0,1),lvsOrder("if([STATUS]=0 AND [FINISHED]=1;0;1)"),lvsOrder('if([GenderRank]>0;[GenderRank];9999)'),lvsOrder("BIB")],
+    [lvsFlt("CONTEST","IN",timed.map(c=>c.id).join(",")),
+     lvsFlt('if([AGEGROUP1.ID]=0 OR [SEX]="";1;0)',"=","1")],0,10);
+}
+
+/* Per contest: every eligible runner, grouped gender → age group (proven podium grouping),
+   open items on top, with the last point they were seen at. */
+function buildCategoryRunnersLvs(c,depth=3){
+  const sp=[...c.splits];   // reduce wraps outward → the LAST split ends up checked first
+  const seen=sp.reduce((acc,x)=>`if([${x.name}.TIMESET];${rrq(x.label||x.name)} & " @ " & [${x.name}.TOD];${acc})`,'""');
+  const ids=noPrizeAgeGroupIds(c);
+  const ovr=state.podium==="overall_ag";
+  return listShell(`04-Podium|${c.name}_Category_Runners`,
+    `${c.name.toUpperCase()}  |  CATEGORY RUNNERS — check before the podium: On course = wait · No read yet = confirm DNS`,[
+      lvsField(prStateExpr(),"State",{bold:true,dynFmt:prStateFmt()}),
+      lvsField('if([AgeGroupRank1]>0;[AgeGroupRank1];"")',"AG pos",{align:2,dynFmt:fmtRank("AgeGroupRank1")}),
+      lvsField("BIB","Bib",{bold:true}),
+      lvsField("FLNAME","Name"),
+      lvsField('if([FINISHED]=1;[Finish.CHIP];"")',"Chip time",{bold:true}),
+      lvsField('if([GenderRank]>0;[GenderRank];"")',"Gender pos",{align:2}),
+      lvsField(seen,"Last seen"),
+      lvsField(ovr?`if([STATUS]=0 AND [GenderRank]>=1 AND [GenderRank]<=${depth};"overall podium (not in AG)";"")`:'""',"Note",{color:"#7A8594"}),
+      lvsField("CELLPHONE","Phone",{color:"#7A8594"})],
+    [Object.assign(lvsOrder("MaleFemale",3),{Descending:true,Grouping:2}),lvsOrder("AGEGROUP1.ID"),
+     Object.assign(lvsOrder("AGEGROUP1.NAME"),{Grouping:2}),lvsOrder(PR_SORT),lvsOrder('if([AgeGroupRank1]>0;[AgeGroupRank1];9999)'),lvsOrder("DECIMALTIME"),lvsOrder("BIB")],
+    [lvsFlt("CONTEST","=",String(c.id)),lvsFlt("AGEGROUP1.ID",">","0"),lvsFlt("SEX","<>",'""'),
+     ...(ids.length?[lvsFlt("AGEGROUP1.ID","NIN",ids.join(","))]:[])],0,10);
+}
 
 function buildContestOverallPodiumLvs(c,depth=3){
   const o=provenClone("overallPodium");
@@ -5497,6 +5596,7 @@ function assemblePackInner(zip,opts={}){
         if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live_Leaderboard_${safe(ag.name)}.lvs`,J(buildLiveLeaderboardLvs(c,ag))); count++; }
       });
       if(ck("pk12")){ zip.folder("04-Podium").file(`List_12_${s}_AgeGroup_Podium_Combined.lvs`,J(buildContestAgeGroupPodiumLvs(c,depth))); count++; }
+      if(ck("pk12r")){ zip.folder("04-Podium").file(`List_12_${s}_Category_Runners.lvs`,J(buildCategoryRunnersLvs(c,depth))); count++; }
     }
     // 11 – Overall podium (proven layout)
     if(ck("pk11") && state.podium==="overall_ag"){ zip.folder("04-Podium").file(`List_11_${s}_Overall_Podium.lvs`,J(buildContestOverallPodiumLvs(c,depth))); count++; }
@@ -5515,6 +5615,11 @@ function assemblePackInner(zip,opts={}){
     // Presenter — LED-screen live layout per contest
     if(ck("pkPresenter")){ zip.folder("Presenters").file(`Present_Results_${s}.lvs`,J(buildPresenterLvs(c))); count++; }
   });
+
+  // Podium readiness — one summary row per contest × gender × age group (timed contests with age groups)
+  { const pr=timedContests.filter(c=>effectiveAgeGroups(c).length);
+    if(ck("pk12r")&&pr.length){ zip.folder("04-Podium").file("List_12_00_Category_Readiness.lvs",J(buildPodiumReadinessLvs(pr,depth))); count++;
+      zip.folder("04-Podium").file("List_12_00_Category_Fixes.lvs",J(buildCategoryFixesLvs(pr))); count++; } }
 
   // ---- Live Monitoring (event-wide) ----
   if(ck("pk06b")){ zip.folder("03-Monitoring").file("List_Course_Dashboard.lvs",J(TF(buildMonitoringLvs()))); count++; }
@@ -6459,7 +6564,7 @@ gotoStep(1);
     state.eventSport=ev;
     state.teamResults=document.querySelector("input[name=ezTeam]:checked")?.value==="yes";
     $e("pkDepth").value=$e("ezDepth").value;
-    ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkTimer","pkBackup"]
+    ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk12r","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkTimer","pkBackup"]
       .forEach(id=>{ const el=$e(id); if(el) el.checked=true; });
     $e("pkChip").checked=document.querySelector("input[name=ezChip]:checked")?.value==="yes";
     $e("pk14").checked=state.teamResults;
