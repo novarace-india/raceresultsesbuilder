@@ -671,7 +671,7 @@ ul.tight li{margin-bottom:3px}
           <div class="cat-label">Live Monitoring</div>
           <div class="list-grid">
             <label class="list-item"><input type="checkbox" id="pk04" checked>
-              <div class="list-info"><span class="list-num">04 · LIVE</span><span class="list-name">Live <span class="list-tag">per contest</span></span><span class="list-desc">Ranks, chip time at every split, finish chip time, gap and pace — Gender and Age-group drop-down filters (replaces the per-age-group leaderboards and Bunch Pacing)</span></div>
+              <div class="list-info"><span class="list-num">04 · LIVE</span><span class="list-name">Live <span class="list-tag">per contest</span></span><span class="list-desc">Every runner of the contest, grouped Finished · On course · Started · DNS (then DNF / DSQ) — ranks, chip time at every split, finish chip time, gap and pace, Gender and Age-group drop-down filters</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pk05" checked>
               <div class="list-info"><span class="list-num">05 · LIVE</span><span class="list-name">Reads Check <span class="list-tag">per contest</span></span><span class="list-desc">Chip codes, chip time at every split, MISSING in red where a later point has a read — problem runners first, drop-down to show only them (replaces Missing Reads and Raw Data Inspection)</span></div>
@@ -2480,7 +2480,8 @@ function buildMasterStartlistLvs(){
    03-MONITORING — two lists per timed contest (2026-12-17, user: "too many lists, TOD only,
    incomplete splits"). Every split of the course is shown, as CHIP time ([X.CHIP]); TOD only
    where a time of day is the point (start read, last seen).
-     <contest> Live         ranks, every split's chip time, finish chip time, gap, pace/speed;
+     <contest> Live         every runner, grouped Finished / On course / Started / DNS / DNF-DSQ;
+                            ranks, every split's chip time, finish chip time, gap, pace/speed;
                             Gender / Age-group drop-down filters replace the per-age-group lists
                             (replaces Live Leaderboard, its age-group copies and Bunch Pacing)
      <contest> Reads Check  chips, every split's chip time, MISSING in red when a later point
@@ -2493,6 +2494,14 @@ function monSplitLabel(c,s){
   if(s.label&&String(s.label).trim()) return String(s.label).trim();
   const km=+s.dist>0?distanceLabelKm(+s.dist/1000):"";
   return km?`${s.name} (${km})`:s.name;
+}
+function liveStateExprs(c){
+  const inSp=intermediateSplits(c);
+  const pastStart=inSp.length?"("+inSp.map(x=>`[${x.name}.Positive]`).join(" OR ")+")":"0=1";
+  // 1 Finished · 2 On course · 3 Started · 4 DNS · 5 DNF / DSQ / other status
+  const key=`if([STATUS]=4;4;if([STATUS]<>0;5;if([FINISHED]=1;1;if([STARTED]=0;4;if(${pastStart};2;3)))))`;
+  const label=`if(${key}=1;"FINISHED";if(${key}=2;"ON COURSE";if(${key}=3;"STARTED (start read only)";if(${key}=4;"DNS / NOT STARTED";"DNF / DSQ"))))`;
+  return {key,label};
 }
 function buildContestLiveLvs(c){
   const F=lvsField,inSp=intermediateSplits(c);
@@ -2508,15 +2517,19 @@ function buildContestLiveLvs(c){
     F(start?`if([${start.name}.Positive];[${start.name}.TOD];"")`:"Start.TOD","Start (time of day)",{color:"#7A8594"})];
   inSp.forEach(s=>fields.push(F(`if([${s.name}.Positive];[${s.name}.CHIP];"")`,monSplitLabel(c,s),{align:2})));
   fields.push(
-    F('if([STATUS]<>0;[STATUS.TEXT];if([Finish.Positive];[Finish.CHIP.TEXT];"On course"))',"Finish (chip)",
+    F('if([STATUS]<>0;[STATUS.TEXT];if([Finish.Positive];[Finish.CHIP.TEXT];if([STARTED]=1;"On course";"")))',"Finish (chip)",
       {bold:true,align:2,dynFmt:`if([STATUS]<>0;"${FMT.DNS}";if([Finish.Positive];"${GREEN};B";"${FMT.MALE}"))`}),
     F('if([Finish.Positive] AND [STATUS]=0;[Finish.OVERALL.GapTop];"")',"Gap",{align:2,color:"#7A8594"}));
   { const pf=paceOrSpeedField(c,GREEN+";B",FMT.DNF); if(pf) fields.push(pf); }
-  const orders=[lvsOrder("STATUS"),...liveOrderTiers(),MON_FILTER("MaleFemale","Gender")];
+  // every runner of the contest, grouped (user 2026-12-17): Finished → On course (a read after the
+  // start) → Started (start read only) → DNS (no read yet / DNS) → DNF / DSQ
+  const st=liveStateExprs(c);
+  const orders=[lvsOrder(st.key),Object.assign(lvsOrder(st.label,0,1),{Grouping:1,FontBold:true}),
+    ...liveOrderTiers(),MON_FILTER("MaleFemale","Gender")];
   if(effectiveAgeGroups(c).length) orders.push(MON_FILTER("AGEGROUP1.NAME","Age group"));
-  return listShell(`03-Monitoring|${c.name} Live`,`${c.name.toUpperCase()}  |  LIVE — chip time at every split`,
-    fields,orders,[lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STARTED","=","1")],0,9,
-    `if([OverallRank]=1;"BG(#FFFDE7)";"")`);
+  return listShell(`03-Monitoring|${c.name} Live`,`${c.name.toUpperCase()}  |  LIVE — every runner: Finished · On course · Started · DNS`,
+    fields,orders,[lvsFlt("CONTEST","=",String(c.id))],0,9,
+    `if([OverallRank]=1;"BG(#FFFDE7)";if(${st.key}>=4;"C(#7A8594)";""))`);
 }
 function buildReadsCheckLvs(c){
   const F=lvsField,inSp=intermediateSplits(c);
