@@ -671,22 +671,13 @@ ul.tight li{margin-bottom:3px}
           <div class="cat-label">Live Monitoring</div>
           <div class="list-grid">
             <label class="list-item"><input type="checkbox" id="pk04" checked>
-              <div class="list-info"><span class="list-num">04 · LIVE</span><span class="list-name">Live Announcer / Leaderboard</span><span class="list-desc">Real-time feed sorted by rank with gap to leader <span class="list-tag">per contest</span> — plus one per age group for any contest with Age Groups configured</span></div>
+              <div class="list-info"><span class="list-num">04 · LIVE</span><span class="list-name">Live <span class="list-tag">per contest</span></span><span class="list-desc">Ranks, chip time at every split, finish chip time, gap and pace — Gender and Age-group drop-down filters (replaces the per-age-group leaderboards and Bunch Pacing)</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pk05" checked>
-              <div class="list-info"><span class="list-num">05 · LIVE</span><span class="list-name">Missing Reads (QC)</span><span class="list-desc">Started runners with blank intermediate splits — course-cutter flag <span class="list-tag">per contest</span></span></div>
-            </label>
-            <label class="list-item"><input type="checkbox" id="pk06" checked>
-              <div class="list-info"><span class="list-num">06 · LIVE</span><span class="list-name">Bunch Movement &amp; Pacing</span><span class="list-desc">On-course order with pace &amp; speed per participant <span class="list-tag">per contest</span></span></div>
-            </label>
-            <label class="list-item"><input type="checkbox" id="pk06b" checked>
-              <div class="list-info"><span class="list-num">— · LIVE</span><span class="list-name">Course Dashboard</span><span class="list-desc">Split-by-split read count, first &amp; last read time (all contests)</span></div>
+              <div class="list-info"><span class="list-num">05 · LIVE</span><span class="list-name">Reads Check <span class="list-tag">per contest</span></span><span class="list-desc">Chip codes, chip time at every split, MISSING in red where a later point has a read — problem runners first, drop-down to show only them (replaces Missing Reads and Raw Data Inspection)</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pk06c" checked>
               <div class="list-info"><span class="list-num">— · LIVE</span><span class="list-name">Finish Ticker + On Course + Status</span><span class="list-desc">Last finishers feed, still-on-course board &amp; DNS/DNF/DSQ review</span></div>
-            </label>
-            <label class="list-item"><input type="checkbox" id="pk07" checked>
-              <div class="list-info"><span class="list-num">07 · LIVE</span><span class="list-name">Raw Data Inspection</span><span class="list-desc">All split TODs &amp; chip codes per participant for dispute resolution <span class="list-tag">per contest</span></span></div>
             </label>
           </div>
         </div>
@@ -740,14 +731,8 @@ ul.tight li{margin-bottom:3px}
         <div class="list-category">
           <div class="cat-label">System / Tech</div>
           <div class="list-grid">
-            <label class="list-item"><input type="checkbox" id="pk15" checked>
-              <div class="list-info"><span class="list-num">15 · SYSTEM</span><span class="list-name">Timing Point Statistics</span><span class="list-desc">Per contest &amp; timing point: expected, passed, still to come, first and last athlete with time of day</span></div>
-            </label>
             <label class="list-item"><input type="checkbox" id="pkTraffic" checked>
               <div class="list-info"><span class="list-num">★ · LIVE</span><span class="list-name">Course Traffic</span><span class="list-desc">For traffic police &amp; hydration: at every timing point, passed / still to come and the first and last runner <b>seen</b> there with time of day; between every two points, how many runners are on that stretch right now</span></div>
-            </label>
-            <label class="list-item"><input type="checkbox" id="pkDash" checked>
-              <div class="list-info"><span class="list-num">★ · SYSTEM</span><span class="list-name">Dashboard (Showcase layout)</span><span class="list-desc">RR's Showcase “Dashboard”: per contest, runners at each timing point, first and last runner @ time of day, then started / on course / finished / DNF / DSQ</span></div>
             </label>
             <label class="list-item"><input type="checkbox" id="pkPD" checked>
               <div class="list-info"><span class="list-num">★ · SYSTEM</span><span class="list-name">Participant Details (Showcase layout)</span><span class="list-desc">RR's Showcase “Participant Details”: one block per athlete with time of day, chip time, sector, pace and ranks at every timing point</span></div>
@@ -756,7 +741,7 @@ ul.tight li{margin-bottom:3px}
               <div class="list-info"><span class="list-num">→ · SYSTEM</span><span class="list-name">Split Investigation</span><span class="list-desc">Full split-time table per participant for dispute resolution <span class="list-tag">per contest</span></span></div>
             </label>
             <label class="list-item" style="cursor:default">
-              <input type="checkbox" checked disabled title="Always included — required by Live Leaderboard, Podiums &amp; LED Presenter">
+              <input type="checkbox" checked disabled title="Always included — required by the Live lists, Podiums &amp; LED Presenter">
               <div class="list-info"><span class="list-num">— · SYSTEM</span><span class="list-name">Special Rankings <span class="list-tag">always on</span></span><span class="list-desc">OverallRank, GenderRank, AgeGroupRank1 + BibContestRank (representative-row helper). Powers Live Leaderboard, Podiums, Statistics &amp; LED Presenter ranks. Bundled as <code>Rankings.lvs</code> (ZIP root) — not optional since other lists depend on it.</span></div>
             </label>
           </div>
@@ -1832,12 +1817,19 @@ function buildFinishTickerLvs(lastN=30){
     [o],[lvsFlt("FINISHED","=","1"),lvsFlt("CONTEST",">","0")],lastN,10,
     `"${FMT.FIN}"`);
 }
-function buildOnCourseLvs(){
-  return listShell("03-Monitoring|On Course","Still On Course",
+function buildOnCourseLvs(timed=[]){
+  // last point each runner was seen at (course order, per contest) and their chip time there
+  const per=(c,pick)=>{ const sp=c.splits.filter(x=>x.name.trim().toLowerCase()!=="finish");
+    return sp.reduce((acc,x)=>`if([${x.name}.Positive];${pick(x)};${acc})`,'""'); };
+  const chain=pick=>timed.reduce((acc,c)=>`if([CONTEST]=${c.id};${per(c,pick)};${acc})`,'""');
+  const seen=chain(x=>`${rrq(x.label||(x.name.trim().toLowerCase()==="start"?"Start":monSplitLabel({},x)))} & " @ " & [${x.name}.TOD]`);
+  const chip=chain(x=>x.name.trim().toLowerCase()==="start"?'""':`[${x.name}.CHIP]`);
+  return listShell("03-Monitoring|On Course","Still On Course — where each runner was last seen",
     [lvsField("BIB","Bib",{bold:true}),lvsField("FLNAME","Name"),
      lvsField("CONTEST.NAME","Contest",{bold:true}),
      lvsField("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))` }),
-     lvsField("Start.TOD","Chip Start",{dynFmt:`"C(#004F98)"`})],
+     lvsField("Start.TOD","Chip Start",{dynFmt:`"C(#004F98)"`}),
+     ...(timed.length?[lvsField(seen,"Last seen",{bold:true}),lvsField(chip,"Chip time there",{align:2})]:[])],
     [lvsOrder("CONTEST"),
      Object.assign(lvsOrder("CONTEST.NAME",0,2),{Grouping:2,GroupFilterLabel:"Contest"}),
      ...liveOrderTiers()],
@@ -2484,6 +2476,77 @@ function buildMasterStartlistLvs(){
 /* ---- 04. Live Announcer / Leaderboard (per contest) ---- */
 // ag (optional): {name,minAge,maxAge} — when given, filters to that single age group
 // and produces a distinct list name so it can be exported alongside the all-ages one.
+/* ============================================================
+   03-MONITORING — two lists per timed contest (2026-12-17, user: "too many lists, TOD only,
+   incomplete splits"). Every split of the course is shown, as CHIP time ([X.CHIP]); TOD only
+   where a time of day is the point (start read, last seen).
+     <contest> Live         ranks, every split's chip time, finish chip time, gap, pace/speed;
+                            Gender / Age-group drop-down filters replace the per-age-group lists
+                            (replaces Live Leaderboard, its age-group copies and Bunch Pacing)
+     <contest> Reads Check  chips, every split's chip time, MISSING in red when a later point
+                            has a read; "Missing reads" runners first, drop-down to show only them
+                            (replaces Missing Reads and Raw Data Inspection)
+   ============================================================ */
+const MON_FILTER=(expr,label)=>Object.assign(lvsOrder(expr),{Grouping:3,GroupFilterDefault:0,GroupFilterLabel:label});
+function monSplitLabel(c,s){
+  // the split's own label from RR wins (e.g. "2.5 km"); a bare split name gets its distance
+  if(s.label&&String(s.label).trim()) return String(s.label).trim();
+  const km=+s.dist>0?distanceLabelKm(+s.dist/1000):"";
+  return km?`${s.name} (${km})`:s.name;
+}
+function buildContestLiveLvs(c){
+  const F=lvsField,inSp=intermediateSplits(c);
+  const start=c.splits.find(s=>s.name.trim().toLowerCase()==="start");
+  const GREEN=FMT.FIN.replace('BG(#F0FFF4);','');
+  const fields=[
+    F('if([OverallRank]>0;[OverallRank];"")',"Place",{bold:true,align:2,dynFmt:fmtRank('OverallRank')}),
+    F('if([GenderRank]>0;[GenderRank] & "/" & [GenderRank.max];"")',"Gender pos",{align:2,dynFmt:fmtRank('GenderRank')}),
+    F('if([AgeGroupRank1]>0;[AgeGroupRank1];"")',"AG pos",{align:2,dynFmt:fmtRank('AgeGroupRank1')}),
+    F("BIB","Bib",{bold:true}),F("FLNAME","Name"),
+    F("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))`}),
+    F('if([AGEGROUP1.ID]>0;[AGEGROUP1.NAME];"")',"Age group"),
+    F(start?`if([${start.name}.Positive];[${start.name}.TOD];"")`:"Start.TOD","Start (time of day)",{color:"#7A8594"})];
+  inSp.forEach(s=>fields.push(F(`if([${s.name}.Positive];[${s.name}.CHIP];"")`,monSplitLabel(c,s),{align:2})));
+  fields.push(
+    F('if([STATUS]<>0;[STATUS.TEXT];if([Finish.Positive];[Finish.CHIP.TEXT];"On course"))',"Finish (chip)",
+      {bold:true,align:2,dynFmt:`if([STATUS]<>0;"${FMT.DNS}";if([Finish.Positive];"${GREEN};B";"${FMT.MALE}"))`}),
+    F('if([Finish.Positive] AND [STATUS]=0;[Finish.OVERALL.GapTop];"")',"Gap",{align:2,color:"#7A8594"}));
+  { const pf=paceOrSpeedField(c,GREEN+";B",FMT.DNF); if(pf) fields.push(pf); }
+  const orders=[lvsOrder("STATUS"),...liveOrderTiers(),MON_FILTER("MaleFemale","Gender")];
+  if(effectiveAgeGroups(c).length) orders.push(MON_FILTER("AGEGROUP1.NAME","Age group"));
+  return listShell(`03-Monitoring|${c.name} Live`,`${c.name.toUpperCase()}  |  LIVE — chip time at every split`,
+    fields,orders,[lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STARTED","=","1")],0,9,
+    `if([OverallRank]=1;"BG(#FFFDE7)";"")`);
+}
+function buildReadsCheckLvs(c){
+  const F=lvsField,inSp=intermediateSplits(c);
+  const RED=`${FMT.RED};BLC(#C0392B);BLW(3)`;
+  const start=c.splits.find(s=>s.name.trim().toLowerCase()==="start");
+  const fin=c.splits.find(s=>s.name.trim().toLowerCase()==="finish");
+  const checked=[...(start?[start]:[]),...inSp];
+  const anyMissing=checked.length?checked.map(s=>missedExpr(c,s)).join(" OR "):"0=1";
+  const missingTxt=checked.length?checked.map(s=>`if(${missedExpr(c,s)};${rrq((s===start?"Start":monSplitLabel(c,s))+" ")};"")`).join(" & "):'""';
+  const tpOf=s=>s.tp?` · ${s.tp}`:"";
+  const fields=[
+    F(`if(${anyMissing};${missingTxt};"")`,"Missing",{bold:true,color:"#C0392B"}),
+    F("BIB","Bib",{bold:true}),F("FLNAME","Name"),
+    F("Transponder1","Chip 1",{dynFmt:`if([Transponder1]="";"${FMT.AMBER}";"")`}),
+    F("Transponder2","Chip 2",{dynFmt:`if([Transponder2]="";"${FMT.AMBER}";"")`}),
+    F(prStateExpr(),"State",{bold:true,dynFmt:prStateFmt()})];
+  if(start) fields.push(F(`if([${start.name}.Positive];[${start.name}.TOD];if(${missedExpr(c,start)};"MISSING";""))`,`Start (time of day)${tpOf(start)}`,
+    {dynFmt:`if(${missedExpr(c,start)};"${RED}";"")`}));
+  else fields.push(F("Start.TOD","Start (time of day)"));
+  inSp.forEach(s=>fields.push(F(`if([${s.name}.Positive];[${s.name}.CHIP];if(${missedExpr(c,s)};"MISSING";""))`,`${monSplitLabel(c,s)}${tpOf(s)}`,
+    {align:2,dynFmt:`if(${missedExpr(c,s)};"${RED}";"")`})));
+  fields.push(F('if([Finish.Positive];[Finish.CHIP.TEXT];"")',`Finish (chip)${fin?tpOf(fin):""}`,
+    {bold:true,align:2,dynFmt:`if([Finish.Positive];"C(#1A7A4A)";"")`}));
+  return listShell(`03-Monitoring|${c.name} Reads Check`,
+    `${c.name.toUpperCase()}  |  READS CHECK — MISSING = no read here but a later point has one (missed mat / course cut)`,
+    fields,[MON_FILTER(`if(${anyMissing};"Missing reads";"All reads OK")`,"Reads"),...liveOrderTiers()],
+    [lvsFlt("CONTEST","=",String(c.id)),lvsFlt("STARTED","=","1")],0,8,
+    checked.length?`if(${anyMissing};"${FMT.RED};BLC(#C0392B);BLW(2)";"")`:"");
+}
+
 function buildLiveLeaderboardLvs(c,ag=null){
   const F=lvsField,inSp=intermediateSplits(c);
   const fields=[
@@ -3315,7 +3378,7 @@ STEP 3a — IMPORT AGE GROUPS  (AgeGroups/ folder, if present)
   ✓ Brackets are calculated as of this pack's Event date. Re-download the
     pack if you change the Event date after configuring age groups.
   ✓ Populates AGEGROUP1 / AgeGroupRank1 — required by the AgeGroupRank1
-    ranking (Step 5), the age-category Live Leaderboard / Podium files, and
+    ranking (Step 5), the Live lists' age-group filter, the Podium files, and
     Age Group Statistics.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3377,7 +3440,7 @@ STEP 8 — IMPORT OUTPUT LISTS  (folder by folder)
   In RR14: Output Lists → Import → select *.lvs from each folder:
     01-PreRace/      — Participant stats, data quality, master startlist
     02-Results/      — Final results, upload list
-    03-Monitoring/   — Live leaderboard, course dashboard, raw data
+    03-Monitoring/   — per contest: Live + Reads Check; race clock, course traffic, finish ticker, on course, status
     04-Podium/       — Overall and age-group podium boards
     05-Investigation/— Split investigation per participant
     06-Exceptions/   — DNS, DNF, DSQ review lists
@@ -4326,7 +4389,6 @@ function sesContestWarnings(c){
   const odd=names.filter(n=>!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n));
   if(odd.length) w.push(`split name(s) ${odd.map(n=>`"${n}"`).join(", ")} aren't plain names like Split1, so the lists refer to them in brackets (e.g. [${odd[0]}.TOD]). Check once in RR14 that those columns show times; if not, rename the splits (e.g. Split1) and rebuild.`);
   const mid=intermediateSplits(c).map(s=>s.name.trim().toLowerCase());
-  if(mid.length && !mid.every((n,i)=>n===`split${i+1}`)) w.push(`intermediate splits aren't named Split1, Split2, … in order, so the Course Dashboard can't count them for this contest.`);
   if(!effectiveAgeGroups(c).length) w.push("has no age groups — age-group lists are skipped for this contest.");
   return w;
 }
@@ -5636,22 +5698,14 @@ function assemblePackInner(zip,opts={}){
     if(!isTimed(c)) return;
     if(cAgeGroups.length){
       // one leaderboard per age-group NAME (it filters by name, so "19–37 years" M and F share one list)
-      cAgeGroups.filter((ag,i,a)=>a.findIndex(x=>x.name===ag.name)===i).forEach(ag=>{
-        if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live_Leaderboard_${safe(ag.name)}.lvs`,J(buildLiveLeaderboardLvs(c,ag))); count++; }
-      });
       if(ck("pk12")){ zip.folder("04-Podium").file(`List_12_${s}_AgeGroup_Podium_Combined.lvs`,J(buildContestAgeGroupPodiumLvs(c,depth))); count++; }
       if(ck("pk12r")){ zip.folder("04-Podium").file(`List_12_${s}_Category_Runners.lvs`,J(buildCategoryRunnersLvs(c,depth))); count++; }
     }
     // 11 – Overall podium (proven layout)
     if(ck("pk11") && state.podium==="overall_ag"){ zip.folder("04-Podium").file(`List_11_${s}_Overall_Podium.lvs`,J(buildContestOverallPodiumLvs(c,depth))); count++; }
-    // 04 – Live Leaderboard (always per-contest)
-    if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live_Leaderboard.lvs`,J(buildLiveLeaderboardLvs(c))); count++; }
-    // 05 – Missing Reads (only meaningful with splits)
-    if(ck("pk05") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_05_${s}_Missing_Reads.lvs`,J(buildMissingReadsLvs(c))); count++; }
-    // 06 – Bunch Movement (only meaningful with splits)
-    if(ck("pk06") && c.splits.length>=2 && hasPace(c)){ zip.folder("03-Monitoring").file(`List_06_${s}_Bunch_Pacing.lvs`,J(buildBunchMovementLvs(c))); count++; }
-    // 07 – Raw Data Inspection (only meaningful with splits)
-    if(ck("pk07") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_07_${s}_Raw_Data_Inspection.lvs`,J(buildRawDataLvs(c))); count++; }
+    // 03-Monitoring: two lists per contest — Live (ranks + chip time at every split) and Reads Check
+    if(ck("pk04")){ zip.folder("03-Monitoring").file(`List_04_${s}_Live.lvs`,J(buildContestLiveLvs(c))); count++; }
+    if(ck("pk05") && c.splits.length>=2){ zip.folder("03-Monitoring").file(`List_05_${s}_Reads_Check.lvs`,J(buildReadsCheckLvs(c))); count++; }
     // 13 – Final Full Results
     if(ck("pk13")){ zip.folder("02-Results").file(`List_13_${s}_Final_Results.lvs`,J(buildFinalResultsLvs(c))); count++; }
     // Split Investigation — always generated regardless of split count (shows Start+Finish at minimum)
@@ -5671,11 +5725,10 @@ function assemblePackInner(zip,opts={}){
     if(withOv||withAg){ zip.folder("04-Podium").file("List_12_00_Podium_Contacts.lvs",J(buildPodiumContactsLvs(timedContests,depth,withOv,withAg))); count++; } }
 
   // ---- Live Monitoring (event-wide) ----
-  if(ck("pk06b")){ zip.folder("03-Monitoring").file("List_Course_Dashboard.lvs",J(TF(buildMonitoringLvs()))); count++; }
   if(ck("pk06c")){
     const mf=zip.folder("03-Monitoring");
     mf.file("List_Finish_Ticker.lvs",J(TF(buildFinishTickerLvs())));
-    mf.file("List_On_Course.lvs",J(TF(buildOnCourseLvs())));
+    mf.file("List_On_Course.lvs",J(TF(buildOnCourseLvs(timedContests))));
     mf.file("List_Status_Review.lvs",J(TF(buildStatusReviewLvs())));
     count+=3;
   }
@@ -5695,11 +5748,9 @@ function assemblePackInner(zip,opts={}){
   if(ck("pk14")&&state.teamResults!==false&&(!state.ses||state.ses.teamScoreId)){ zip.folder("07-Teams").file("List_14_Team_Corporate_Results.lvs",J(TF(buildTeamResultsLvs()))); count++; }
 
   // ---- System / Tech ----
-  if(ck("pk15")){ const tps=buildTimingPointStatisticsLvs(timedContests); if(tps){ zip.folder("03-Monitoring").file("List_15_Timing_Point_Statistics.lvs",J(tps)); count++; } }
 
   // ---- Showcase layouts (Dashboard / Final / Participant Details) ----
   if(ck("pkTraffic")){ const o=buildCourseTrafficLvs(timedContests); if(o){ zip.folder("03-Monitoring").file("List_Course_Traffic.lvs",J(o)); count++; } }
-  if(ck("pkDash")){ const o=buildShowcaseDashboardLvs(timedContests); if(o){ zip.folder("03-Monitoring").file("List_Dashboard.lvs",J(o)); count++; } }
   if(ck("pkFinal")){ const o=buildShowcaseFinalLvs(timedContests); if(o){ zip.folder("02-Results").file("List_Final.lvs",J(o)); count++; } }
   if(ck("pkPD")){ const o=buildShowcaseParticipantDetailsLvs(timedContests); if(o){ zip.folder("05-Investigation").file("List_Participant_Details.lvs",J(o)); count++; } }
 
