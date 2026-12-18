@@ -643,6 +643,9 @@ ul.tight li{margin-bottom:3px}
             <label class="list-item"><input type="checkbox" id="pkOps" checked>
               <div class="list-info"><span class="list-num">00 · RACE OPS</span><span class="list-name">Race-ops lists <span class="list-tag">5 folders</span></span><span class="list-desc">01 Data integrity (missing splits, missed start, pace anomalies, out of order, unassigned) · 02 Crowd &amp; traffic (lead &amp; tail per point, surge monitor, contest summary) · 03 Medical &amp; sweep (still on course, cutoff breaches, DNF / DSQ log) · 04 Podium sign-off (top 5 by gun, age-group top 5, MC script) · 05 Category closure matrix, DNS audit. Replaces the 00-Timer lists, On Course, Status Review, Course Traffic, DNS / DNF / DSQ and Category Readiness.</span></div>
             </label>
+            <label class="list-item"><input type="checkbox" id="pkPost" checked>
+              <div class="list-info"><span class="list-num">00 · POST EVENT</span><span class="list-name">Post-event lists <span class="list-tag">4 folders</span></span><span class="list-desc">06 Executive stats (funnel per contest, demographics, expo kit vs race day) · 07 Podiums (official / website, prize &amp; verification sheet) · 08 Website results per contest, organiser master data export · 09 DNS, DNF, DSQ &amp; anomaly log. Adds the text field <code>StatusReason</code> for DSQ reasons.</span></div>
+            </label>
             <label class="list-item"><input type="checkbox" id="pkTimer">
               <div class="list-info"><span class="list-num">00 · TIMER</span><span class="list-name">Timer lists <span class="list-tag">folder 00-Timer</span></span><span class="list-desc">Dashboard per contest · action queue (act now / before results / admin) · overdue on course (from each runner's own pace) · missed splits · missed reads per timing point (failing mat) · split vs raw read · out of flow (order, impossible pace, start vs gun) · ranking check · podium verify · status vs reads · participant discrepancies · chips not returned</span></div>
             </label>
@@ -5488,7 +5491,7 @@ function buildOpsLists(opts){
   const F=lvsField, depth=opts.depth||3, podium=opts.podium||"overall_ag";
   const RED=FMT.RED+";B", AMB=FMT.AMBER+";B", GRN=FMT.FIN+";B", GREY=FMT.DNS;
   const RROW="BG(#FDECEA);C(#A53B2E)", AROW="BG(#FFF9C4)", BLUE="BG(#E8F1FF);C(#0B1F3A)";
-  const OK='[FINISHED]=1 AND [STATUS]=0', ONC='[STARTED]=1 AND [FINISHED]=0 AND [STATUS]=0';
+  const OK='[FINISHED]=1 AND [STATUS]=0', ONC='[TM_AnyRead]=1 AND [FINISHED]=0 AND [STATUS]=0';
   const NOW=`int(${TM_NOW})`;
   const out=[];
   const L=(folder,name,head,fields,orders,filters,lineDyn="",o2={})=>{
@@ -5533,7 +5536,7 @@ function buildOpsLists(opts){
     `if(${POD};"${RROW};B";if((${S("MISS")})>=2;"${RROW}";"${AROW}"))`);
 
   { const KEY=swC(cs,c=>{ const x=X.get(c.id), st=x.sp[0], later=x.sp.slice(1,x.n).map((_,j)=>x.set(j+1));
-      const finOnly=`${x.set(x.n)}${later.length?` AND NOT (${later.join(" OR ")})`:""}`;
+      const finOnly=`${x.set(x.n)}${later.length?` AND (${later.join(" OR ")})=0`:""}`;   // RaceResult has no NOT
       const parts=[];
       if(st&&st.tp) parts.push([`${x.set(0)}=0 AND ${finOnly}`,1],[`${x.set(0)}=0 AND (${x.sp.slice(1).map((_,j)=>x.set(j+1)).join(" OR ")})`,2]);
       parts.push([`${x.set(0)} AND ${x.GUN}>0 AND ${x.STARTDIFF}<-${TM.early}`,3],[`${x.set(0)} AND ${x.GUN}>0 AND ${x.STARTDIFF}>${TM.late}`,4]);
@@ -5588,7 +5591,7 @@ function buildOpsLists(opts){
         const n=s.name, later=x.sp.slice(i+1).map(y=>`[${y.name}.TIMESET]=0`);
         const passedF=`[CONTEST]=${id} AND [${n}.TIMESET]`, tod=`[${n}.TOD.DECIMAL]`;
         const toCome=i===0?`${base} AND [${n}.TIMESET]=0${later.map(t=>" AND "+t).join("")}`
-          :`${base} AND [STARTED] AND [${n}.TIMESET]=0${later.map(t=>" AND "+t).join("")} AND [FINISHED]=0`;
+          :`${base} AND [TM_AnyRead]=1 AND [${n}.TIMESET]=0${later.map(t=>" AND "+t).join("")} AND [FINISHED]=0`;
         const pick=agg=>`"${rrdq(passedF)} AND ${tod}${agg==="DMin"?"<=":">="}" & ${agg}("${tod}";"${rrdq(passedF)}")`;
         const who=agg=>`if(${DCOUNT(passedF)}>0;DMin("[${n}.TOD]";${pick(agg)}) & "   bib " & DMin("[BIB]";${pick(agg)}) & " " & DMin("[${nm}]";${pick(agg)});"—")`;
         const km=s.dist?`  (${distanceLabelKm(s.dist/1000)})`:"";
@@ -5620,7 +5623,7 @@ function buildOpsLists(opts){
       const both=`[CONTEST]=${id} AND [${Fn.name}.TIMESET] AND [${P.name}.TIMESET]`;
       const segM=Math.max(0,(+Fn.dist||0)-(+P.dist||0)), defPace=TM_DEFAULT_PACE[tmSport(c)]||420;
       const AVG=`if(${DCOUNT(both)}>0;DSum("${rrdq(`${fT}-${pT}`)}";"${rrdq(both)}")/${DCOUNT(both)};${Math.round(segM/1000*defPace)})`;
-      const started=DCOUNT(`[CONTEST]=${id} AND [STARTED]`);
+      const started=DCOUNT(`[CONTEST]=${id} AND [TM_AnyRead]=1`);
       const cnt=(t,from,to)=>`DCount("${rrdq(`[CONTEST]=${id} AND [${t}.TIMESET] AND [${t}.TOD.DECIMAL]>=`)}" & (${from}) & " AND [${t}.TOD.DECIMAL]<" & (${to}))`;
       // passed the last point, not at the finish yet (by NOW), expected there within 15 min
       const fc=`DCount("${rrdq(`[CONTEST]=${id} AND [STATUS]=0 AND [${P.name}.TIMESET] AND ([${Fn.name}.TIMESET]=0 OR ${fT}>=`)}" & ${NOW} & ") AND ${rrdq(pT)}>=" & int(${NOW}-${AVG}) & " AND ${rrdq(pT)}<" & int(${NOW}+900-${AVG}))`;
@@ -5652,9 +5655,9 @@ function buildOpsLists(opts){
     const stat=(cid,cond)=>DCOUNT(`${cid?`[CONTEST]=${cid}`:`(${cs.map(c=>`[CONTEST]=${c.id}`).join(" OR ")})`}${cond?` AND ${cond}`:""}`);
     [...cs,null].forEach(c=>{
       const id=c?c.id:0, s=cond=>stat(id,cond);
-      const fin=s("[FINISHED]=1 AND [STATUS]=0"), onc=s(ONC), started=s("[STARTED]=1");
+      const fin=s("[FINISHED]=1 AND [STATUS]=0"), onc=s(ONC), started=s("[TM_AnyRead]=1");
       rows.push({kind:c?2:1,a:rrq(c?c.name:"ALL CONTESTS"),gun:c?`if(${GUNC(c)}>0;${tmTOD(GUNC(c))};"")`:'""',reg:s(""),started,onc,fin,
-        dnf:s("[STATUS]=3"),dsq:s("[STATUS]=2"),dns:s("[STATUS]=4"),noread:s("[STARTED]=0 AND [STATUS]=0"),
+        dnf:s("[STATUS]=3"),dsq:s("[STATUS]=2"),dns:s("[STATUS]=4"),noread:s("[TM_AnyRead]=0 AND [STATUS]=0"),
         pct:`if(${started}>0;round(100*${fin}/${started};0) & "%";"")`,
         first:c?`if(${fin}>0;DMin("[Finish.TOD]";"${rrdq(`[CONTEST]=${id} AND [FINISHED]=1 AND [Finish.TOD.DECIMAL]=`)}" & DMin("[Finish.TOD.DECIMAL]";"${rrdq(`[CONTEST]=${id} AND [FINISHED]=1`)}"));"")`:'""',
         last:c?`if(${fin}>0;DMin("[Finish.TOD]";"${rrdq(`[CONTEST]=${id} AND [FINISHED]=1 AND [Finish.TOD.DECIMAL]=`)}" & DMax("[Finish.TOD.DECIMAL]";"${rrdq(`[CONTEST]=${id} AND [FINISHED]=1`)}"));"")`:'""'});
@@ -5680,7 +5683,7 @@ function buildOpsLists(opts){
        F(`if(${OV}>-9999;${OV};"")`,"Overdue min",{align:2,bold:true,dynFmt:`if(${OV}>${TM.overdueRed};"${RED}";if(${OV}>${TM.overdueAmber};"${AMB}";""))`}),
        ...(anyLim?[F(S("CUT_TXT"),"Cutoff",{color:"#C0392B",bold:true})]:[]),F(S("MISS_TXT"),"Missed",{color:"#7A8594"})],
       [...tmGroup(),lvsOrder(S("LASTIDX")),Object.assign(lvsOrder(`"Last seen: " & ${S("lastName")}`,0,1),{Grouping:1,FontBold:true}),lvsOrder(S("LAST")),lvsOrder("BIB")],
-      [lvsFlt("STARTED","=","1"),lvsFlt("FINISHED","=","0"),lvsFlt("STATUS","=","0")],
+      [lvsFlt("[TM_AnyRead]","=","1"),lvsFlt("FINISHED","=","0"),lvsFlt("STATUS","=","0")],
       `if(${OV}>${TM.overdueRed};"${RROW}";if(${OV}>${TM.overdueAmber};"${AROW}";""))`);
   }
 
@@ -5761,8 +5764,8 @@ function buildOpsLists(opts){
   if(cs.some(c=>effectiveAgeGroups(c).length)){
     const grp=`"[CONTEST]=" & [CONTEST] & " AND [SEX]=""" & [SEX] & """ AND [AGEGROUP1.ID]=" & [AGEGROUP1.ID]`;
     const K=extra=>`DCount(${grp}${extra?` & " AND ${rrdq(extra)}"`:""})`;
-    const reg=K(""), started=K("[STARTED]=1"), fin=K("[FINISHED]=1 AND [STATUS]=0"), onc=K(ONC), out=K("([STATUS]=2 OR [STATUS]=3)"),
-      dns=K("[STATUS]=4"), nor=K("[STARTED]=0 AND [STATUS]=0");
+    const reg=K(""), started=K("[TM_AnyRead]=1"), fin=K("[FINISHED]=1 AND [STATUS]=0"), onc=K(ONC), out=K("([STATUS]=2 OR [STATUS]=3)"),
+      dns=K("[STATUS]=4"), nor=K("[TM_AnyRead]=0 AND [STATUS]=0");
     const third=`DMin("[DECIMALTIME]";${grp} & " AND [AgeGroupRank1]=3")`;
     // on course and still able to beat 3rd: elapsed now (from their start) is below 3rd place's time
     const beat=swC(cs,c=>{ const x=X.get(c.id); const st=x.START;
@@ -5797,7 +5800,194 @@ function buildOpsLists(opts){
     L(OPS_F.stats,"Chip Not Returned",`CHIP NOT RETURNED — started but "${chip}" not ticked (tick it at the chip desk)`,
       [F("BIB","Bib",{bold:true}),F("FLNAME","Name"),F("TRANSPONDER1","Chip"),F("STATUS.TEXT","Status"),
        F(S("lastName"),"Last seen"),F("Finish.TOD","Finish"),F("CELLPHONE","Phone")],
-      [...tmGroup(),lvsOrder("BIB")],[lvsFlt("STARTED","=","1"),lvsFlt(`[${chip}]`,"=","0")]); }
+      [...tmGroup(),lvsOrder("BIB")],[lvsFlt("[TM_AnyRead]","=","1"),lvsFlt(`[${chip}]`,"=","0")]); }
+  return out;
+}
+/* ============================================================================
+   POST-EVENT LISTS (2026-12-18, user's second spec) — for the organiser after the race.
+     06_Post_Event_Executive_Stats       funnel per contest · demographic breakdown · expo kit vs race day
+     07_Post_Event_Podiums               official podium (website, no contact data) · prize & verification sheet
+     08_Post_Event_Web_&_Master_Data     public results per contest (finishers, no contact data) · master export
+     09_Post_Event_Status_Audits         DNS full list · DNF full list · DSQ & anomaly log
+   Kit collection is read from the event's own Race Expo field (e.g. "Kit Status" = Collected).
+   ============================================================================ */
+const POST_F={exec:"06_Post_Event_Executive_Stats",pod:"07_Post_Event_Podiums",web:"08_Post_Event_Web_&_Master_Data",audit:"09_Post_Event_Status_Audits"};
+const STATUS_REASON_FIELD="StatusReason";
+function postField(re){
+  const ses=state.ses; if(!ses||!ses.customFieldNames) return null;
+  const k=[...ses.customFieldNames.keys()].find(n=>re.test(n));
+  return k?ses.customFieldNames.get(k):null;
+}
+function kitFieldName(){ return postField(/^(kit|bib)[\s_-]*(status|collect(ed|ion)?)$|^(kit|bib)[\s_-]*collected$/i); }
+function statusReasonField(){ return postField(/^(status|dsq|dnf)[\s_-]*(reason|note|remark)s?$/i)||STATUS_REASON_FIELD; }
+function buildPostLists(opts){
+  const cs=timerContests(); if(!cs.length) return [];
+  const X=new Map(cs.map(c=>[c.id,tmx(c,opts.backup?opts.backup.map:null)]));
+  const S=key=>`[${TM_UDF[key][0]}]`;
+  const F=lvsField, depth=opts.depth||3, podium=opts.podium||"overall_ag";
+  const RED=FMT.RED+";B", AMB=FMT.AMBER+";B", GRN=FMT.FIN+";B", GREY=FMT.DNS;
+  const RROW="BG(#FDECEA);C(#A53B2E)", AROW="BG(#FFF9C4)";
+  const OK='[FINISHED]=1 AND [STATUS]=0';
+  const out=[];
+  const L=(folder,name,head,fields,orders,filters,lineDyn="",o2={})=>{
+    const o=listShell(`${folder}|${name}`,head,fields,orders,filters,0,o2.font||9,lineDyn);
+    o.PageFormat=o2.portrait?0:1; o.Remarks=`Generated by ${LVS_APP} — post event`; if(o2.all) o._allContests=true; out.push({folder,o}); return o; };
+  const R=(folder,name,head,fields,rows,lineDyn)=>{
+    const o=repRowList(`${folder}|${name}`,head,fields,rows,lineDyn); o.PageFormat=1; o.FontSize=10;
+    o.Remarks=`Generated by ${LVS_APP} — post event`; out.push({folder,o}); return o; };
+  const sexF=()=>F("MaleFemale","Gender",{dynFmt:`if([SEX]="m";"${FMT.MALE}";if([SEX]="f";"${FMT.FEMALE}";""))`});
+  const agF=()=>F('if([AGEGROUP1.ID]>0;[AGEGROUP1.NAME];"")',"Age category");
+  const clubCity='[CLUB] & if([CLUB]<>"" AND [CITY]<>"";"  ·  ";"") & [CITY]';
+  const rk=(e,lab)=>F(`if([${e}]>0;[${e}];"")`,lab,{align:2,dynFmt:fmtRank(e)});
+  const isStart=s=>s.name.trim().toLowerCase()==="start";
+  const lab=(c,s)=>isStart(s)?"Start":s.name.trim().toLowerCase()==="finish"?"Finish":monSplitLabel(c,s);
+  const CHIPS=swC(cs,c=>{ const x=X.get(c.id); return x.sp.slice(1).map((s,j)=>`if(${x.set(j+1)};${rrq(lab(c,s)+" ")} & [${s.name}.CHIP];${rrq(lab(c,s)+" —")})`).join(' & "  ·  " & ')||'""'; });
+  const kit=kitFieldName();
+  const KIT=kit?`([${kit}]=1 OR [${kit}]="Collected" OR [${kit}]="Yes" OR [${kit}]="Done" OR [${kit}]="True")`:null;
+  const collAt=postField(/^(kit[\s_-]*)?collected[\s_-]*(at|on|time)$/i);
+  const reason=statusReasonField();
+  const noPrize=[...new Set(cs.flatMap(noPrizeAgeGroupIds))];
+  const prizeAg=`[AGEGROUP1.ID]>0${noPrize.map(id=>` AND [AGEGROUP1.ID]<>${id}`).join("")}`;
+  const withOv=podium==="overall_ag", withAg=cs.some(c=>effectiveAgeGroups(c).length)&&(podium==="ag_only"||opts.agPodium!==false);
+  // outcome of every registration (adds up to Registered): finished · DSQ · DNF · DNS (no read) · other status (e.g. out of competition)
+  // "started" = read at ANY timing point: RaceResult's [STARTED] is only the start mat (Sarjapura: 26 finish-only runners)
+  const C_FIN=OK, C_DSQ="[STATUS]=2", NOTFIN="([FINISHED]=0 OR [STATUS]<>0)",   // RaceResult has no NOT
+    C_DNS=`[TM_AnyRead]=0 AND [STATUS]<>2 AND ${NOTFIN}`,
+    C_OTH="[TM_AnyRead]=1 AND [STATUS]<>0 AND [STATUS]<>2 AND [STATUS]<>3 AND [STATUS]<>4",
+    C_DNF=`[TM_AnyRead]=1 AND ${NOTFIN} AND ([STATUS]=0 OR [STATUS]=3 OR [STATUS]=4)`;
+  const pct=(a,b)=>`if(${b}>0;round(100*${a}/${b};1) & "%";"")`;
+
+  /* ---------------- 06 EXECUTIVE STATS ---------------- */
+  { const rows=[];
+    [...cs,null].forEach(c=>{
+      const base=c?`[CONTEST]=${c.id}`:`(${cs.map(x=>`[CONTEST]=${x.id}`).join(" OR ")})`, s=cond=>DCOUNT(`${base}${cond?` AND ${cond}`:""}`);
+      const reg=s(""), st=s("[TM_AnyRead]=1"), fin=s(C_FIN);
+      rows.push({kind:c?2:1,a:rrq(c?c.name:"ALL CONTESTS"),reg,kit:KIT?s(KIT):'""',kitp:KIT?pct(s(KIT),reg):'""',st,stp:pct(st,reg),fin,finp:pct(fin,st),
+        dns:s(C_DNS),dnf:s(C_DNF),dsq:s(C_DSQ),oth:s(C_OTH),noshow:KIT?s(`${KIT} AND ${C_DNS}`):'""'});
+    });
+    const col=k=>chooseN(rows.map(r=>r[k]!=null?r[k]:'""')), kind=chooseN(rows.map(r=>r.kind));
+    R(POST_F.exec,"Event Funnel Summary (By Contest)",
+      `EVENT FUNNEL — registration → ${KIT?"kit collected → ":""}start → finish per contest · Finished = official finishers · DNS = no timing read at all · Registered = Finished + DNF + DSQ + DNS + other status`,
+      [F(col("a"),"Contest",{bold:true}),F(col("reg"),"Registered",{align:2,bold:true}),
+       ...(KIT?[F(col("kit"),"Kit collected",{align:2}),F(col("kitp"),"Collected %",{align:2,color:"#7A8594"})]:[]),
+       F(col("st"),"Started",{align:2}),F(col("stp"),"Started % of reg.",{align:2,color:"#7A8594"}),
+       F(col("fin"),"Finished",{align:2,bold:true,dynFmt:'"C(#1A7A4A);B"'}),F(col("finp"),"Finished % of started",{align:2,color:"#7A8594"}),
+       F(col("dns"),"DNS",{align:2,dynFmt:`"${GREY}"`}),F(col("dnf"),"DNF",{align:2,dynFmt:`"${FMT.DNF}"`}),F(col("dsq"),"DSQ",{align:2,dynFmt:'"C(#C0392B)"'}),
+       F(col("oth"),"Other status",{align:2,color:"#7A8594"}),...(KIT?[F(col("noshow"),"Kit collected, no show",{align:2,bold:true,color:"#B06000"})]:[])],
+      rows.length,`if(${kind}=1;"B;BG(#EBEBEB);${FMT.SEP}";"")`);
+  }
+  { const grp=`"[CONTEST]=" & [CONTEST] & " AND [SEX]=""" & [SEX] & """ AND [AGEGROUP1.ID]=" & [AGEGROUP1.ID]`;
+    const K=extra=>`DCount(${grp}${extra?` & " AND ${rrdq(extra)}"`:""})`;
+    const reg=K(""), st=K("[TM_AnyRead]=1"), fin=K(OK), all=`DCount("[CONTEST]=" & [CONTEST])`;
+    L(POST_F.exec,"Demographic & Category Breakdown",
+      "DEMOGRAPHICS — every contest × gender × age category: registered, started, finished (for next year's marketing, medal ordering and category planning)",
+      [F("CONTEST.NAME","Contest",{bold:true}),sexF(),F('if([AGEGROUP1.ID]=0;"No age category";[AGEGROUP1.NAME])',"Age category",{bold:true}),
+       F(reg,"Registered",{align:2,bold:true}),F(pct(reg,all),"Share of contest",{align:2,color:"#7A8594"}),
+       ...(KIT?[F(K(KIT),"Kit collected",{align:2})]:[]),
+       F(st,"Started",{align:2}),F(fin,"Finished",{align:2,bold:true,dynFmt:'"C(#1A7A4A);B"'}),F(pct(fin,st),"Finished % of started",{align:2})],
+      [lvsOrder("CONTEST",0,1),Object.assign(lvsOrder("MaleFemale"),{Descending:true}),lvsOrder("if([AGEGROUP1.ID]=0;1;0)"),lvsOrder("AGEGROUP1.ID")],
+      [lvsFlt("CONTEST",">","0"),lvsFlt("ID","=",`DMin("[ID]";${grp})`)],
+      `if([AGEGROUP1.ID]=0;"${RROW}";"")`);
+  }
+  if(KIT){
+    const KEY=`if(${KIT} AND [TM_AnyRead]=0;1;if(${KIT}=0 AND [TM_AnyRead]=1;2;if(${KIT}=0;3;4)))`;
+    const TXT=`choose(${KEY};"KIT COLLECTED — DID NOT RACE";"RACED WITHOUT COLLECTING A KIT (check)";"No kit, did not race";"Kit collected and raced")`;
+    L(POST_F.exec,"Expo Bib Collection vs. Race Day Audit",
+      `EXPO vs RACE DAY — "${kit}" from the expo check-in against timing reads · pick a group in the drop-down (first: collected but no show)`,
+      [F("BIB","Bib",{bold:true}),F("FLNAME","Name"),F("CONTEST.NAME","Contest"),sexF(),agF(),F(`[${kit}]`,kit),
+       ...(collAt?[F(`[${collAt}]`,collAt)]:[]),F('if([TM_AnyRead]=1;"yes";"no")',"Timing read",{align:2}),
+       F('if([FINISHED]=1 AND [STATUS]=0;"finished";[STATUS.TEXT])',"Result")],
+      [lvsOrder(KEY),Object.assign(lvsOrder(TXT,0,1),{Grouping:3,GroupFilterDefault:1,GroupFilterLabel:"Group",FontBold:true}),lvsOrder("CONTEST"),lvsOrder("BIB")],
+      [lvsFlt("CONTEST",">","0")],
+      `if(${KEY}=1;"${AROW}";if(${KEY}=2;"${RROW}";""))`);
+  }
+
+  /* ---------------- 07 PODIUMS (official ranks) ---------------- */
+  if(withOv||withAg){
+    const isOv=withOv?`([GenderRank]>=1 AND [GenderRank]<=${depth})`:"0=1";
+    const isAg=withAg?`(${prizeAg} AND [AgeGroupRank1]>=1 AND [AgeGroupRank1]<=${depth})`:"0=1";
+    const POS=`if(${isOv};[GenderRank];[AgeGroupRank1])`;
+    const AWARD=`[CONTEST.NAME] & "  —  " & if(${isOv};"Overall " & [MaleFemale];[AGEGROUP1.NAME] & "  " & [MaleFemale])`;
+    const posFmt=`if(${POS}=1;"${FMT.GOLD}";if(${POS}=2;"${FMT.SILVER}";if(${POS}=3;"${FMT.BRONZE}";"")))`;
+    const orders=()=>[lvsOrder("CONTEST"),lvsOrder(`if(${isOv};0;1)`),Object.assign(lvsOrder("MaleFemale"),{Descending:true}),lvsOrder("AGEGROUP1.ID"),
+      Object.assign(lvsOrder(AWARD,0,1),{Grouping:1,FontBold:true}),lvsOrder(POS)];
+    const flt=()=>[lvsFlt(OK,"=","1"),lvsFlt(`if(${isOv} OR ${isAg};1;0)`,"=","1")];
+    const pub=[F(POS,"Place",{align:2,bold:true,dynFmt:posFmt}),F("BIB","Bib",{bold:true}),F("FLNAME","Name",{bold:true}),sexF(),agF(),
+      F(clubCity,"Club / city"),F("Finish.GUN","Gun time",{align:2}),F("Finish.CHIP","Net time",{align:2,bold:true})];
+    L(POST_F.pod,"Official Podium List (Website Ready)",
+      `OFFICIAL PODIUM — top ${depth} ${withOv?"overall per gender":""}${withOv&&withAg?" and ":""}${withAg?`per age category${withOv?` (overall top ${depth} not repeated)`:""}`:""} · official ranks · no contact details: safe to publish`,
+      pub,orders(),flt());
+    L(POST_F.pod,"Podium Prize & Verification Sheet (Internal)",
+      "PRIZE & VERIFICATION — the same winners with contact details for the accounts team · INTERNAL: do not publish · fill the check columns by hand",
+      [...pub,F("CELLPHONE","Phone"),F("EMAIL","Email"),F("DATEOFBIRTH","DOB"),F("AGE","Age",{align:2}),
+       F(`if(${ageGroupCheckExpr()}<>"";"AGE ≠ CATEGORY";"")`,"Age check",{bold:true,color:"#C0392B"}),
+       F('""',"ID proof ✓"),F('""',"Bank / UPI"),F('""',"Paid / couriered"),F('""',"Signature")],
+      orders(),flt(),"",{font:9});
+  }
+
+  /* ---------------- 08 WEB & MASTER DATA ---------------- */
+  cs.forEach(c=>{
+    const x=X.get(c.id), inSp=x.sp.slice(1,x.n);
+    const pf=paceOrSpeedField(c,"","","Average pace");
+    L(POST_F.web,`Website Public Results (Finishers) — ${c.name}`,
+      `${c.name.toUpperCase()}  |  OFFICIAL RESULTS — finishers by overall rank · no contact details: safe to publish`,
+      [F("OverallRank","Overall",{align:2,bold:true}),rk("GenderRank","Gender rank"),rk("AgeGroupRank1","AG rank"),
+       F("BIB","Bib",{bold:true}),F("FLNAME","Name",{bold:true}),sexF(),agF(),F(clubCity,"Club / city"),
+       ...inSp.map(s=>F(`if([${s.name}.Positive];[${s.name}.CHIP];"")`,lab(c,s),{align:2})),
+       F("Finish.GUN","Gun time",{align:2}),F("Finish.CHIP","Net time",{align:2,bold:true}),...(pf?[pf]:[])],
+      [lvsOrder("OverallRank"),lvsOrder("BIB")],
+      [lvsFlt("CONTEST","=",String(c.id)),lvsFlt(OK,"=","1")]);
+  });
+  { const maxMid=Math.max(0,...cs.map(c=>X.get(c.id).n-1));
+    const custom=state.ses&&state.ses.customFieldNames?[...state.ses.customFieldNames.values()]:[];
+    const midK=k=>swC(cs,c=>{ const x=X.get(c.id), s=x.sp[k]; return k<x.n?`if(${x.set(k)};[${s.name}.CHIP];"")`:'""'; });
+    const midN=k=>swC(cs,c=>{ const x=X.get(c.id); return k<x.n?rrq(lab(c,x.sp[k])):'""'; });
+    L(POST_F.web,"Organizer Master Data Export (Full)",
+      "MASTER DATA — every registration (all contests) with every registration field and the full timing result · export to Excel / CSV for CRM, campaigns and e-certificates",
+      [F("BIB","Bib"),F("FIRSTNAME","First name"),F("LASTNAME","Last name"),F("SEX","Gender"),F("DATEOFBIRTH","DOB"),F("AGE","Age"),
+       F("CONTEST.NAME","Contest"),F("AGEGROUP1.NAME","Age category"),F("CELLPHONE","Phone"),F("EMAIL","Email"),F("CITY","City"),F("CLUB","Club"),
+       F("TRANSPONDER1","Chip"),...custom.map(n=>F(`[${n}]`,n)),
+       F('if([FINISHED]=1 AND [STATUS]=0;"Finished";if([STATUS]<>0;[STATUS.TEXT];if([TM_AnyRead]=1;"DNF";"DNS")))',"Final status"),
+       F(swC(cs,c=>`if([${X.get(c.id).sp[0].name}.Positive];[${X.get(c.id).sp[0].name}.TOD];"")`),"Start (time of day)"),
+       ...Array.from({length:maxMid},(_,i)=>[F(midN(i+1),`Point ${i+1}`),F(midK(i+1),`Point ${i+1} time`)]).flat(),
+       F('if([Finish.Positive];[Finish.GUN];"")',"Gun time"),F('if([Finish.Positive];[Finish.CHIP];"")',"Net time"),
+       F('if([OverallRank]>0;[OverallRank];"")',"Overall rank"),F('if([GenderRank]>0;[GenderRank];"")',"Gender rank"),F('if([AgeGroupRank1]>0;[AgeGroupRank1];"")',"AG rank")],
+      [lvsOrder("CONTEST"),lvsOrder("BIB")],[lvsFlt("BIB",">","0")],"",{all:true,font:8});
+  }
+
+  /* ---------------- 09 STATUS AUDITS ---------------- */
+  L(POST_F.audit,"DNS (Did Not Start) Full List",
+    `DNS — registered with no timing read at any point${KIT?`, tagged with expo kit collection ("${kit}")`:""} · answers "why is my result missing?"`,
+    [F("BIB","Bib",{bold:true}),F("FLNAME","Name"),F("CONTEST.NAME","Contest"),sexF(),agF(),F("TRANSPONDER1","Chip"),
+     ...(KIT?[F(`if(${KIT};"Collected";"Not collected")`,"Kit",{bold:true,dynFmt:`if(${KIT};"C(#B06000);B";"${GREY}")`})]:[]),
+     ...(collAt?[F(`[${collAt}]`,"Collected at")]:[]),F('if([STATUS]=4;"DNS";if([STATUS]=0;"not set";[STATUS.TEXT]))',"Status in RaceResult"),
+     F("CELLPHONE","Phone"),F("EMAIL","Email")],
+    [...(KIT?[lvsOrder(`if(${KIT};0;1)`),Object.assign(lvsOrder(`if(${KIT};"Kit collected — did not race";"Kit not collected")`,0,1),{Grouping:1,FontBold:true})]:[]),
+     lvsOrder("CONTEST"),lvsOrder("BIB")],
+    [lvsFlt("CONTEST",">","0"),lvsFlt(`if(${C_DNS};1;0)`,"=","1")],
+    KIT?`if(${KIT};"${AROW}";"")`:"");
+  L(POST_F.audit,"DNF (Did Not Finish) Full List",
+    "DNF — started but did not cross the finish line, with the last timing point and time of day they were read (medical / safety review, certificates)",
+    [F("BIB","Bib",{bold:true}),F("FLNAME","Name"),F("CONTEST.NAME","Contest"),sexF(),agF(),
+     F('if([STATUS]=0;"not marked DNF yet";[STATUS.TEXT])',"Status",{bold:true,dynFmt:`if([STATUS]=0 OR [STATUS]=4;"${AMB}";"${FMT.DNF}")`}),
+     F('if([Finish.TIMESET];"finish read";"")',"",{color:"#B06000"}),
+     F(S("lastName"),"Last point",{bold:true}),F(`if(${S("LAST")}>0;${tmTOD(S("LAST"))};"")`,"Last read (time of day)"),
+     F(CHIPS,"Chip time at each point",{color:"#4A5563"}),F("CELLPHONE","Phone")],
+    [lvsOrder("CONTEST"),Object.assign(lvsOrder("CONTEST.NAME",0,1),{Grouping:1,FontBold:true}),lvsOrder(S("LASTIDX")),lvsOrder(S("LAST")),lvsOrder("BIB")],
+    [lvsFlt("CONTEST",">","0"),lvsFlt(`if(${C_DNF};1;0)`,"=","1")],
+    `if([STATUS]=0;"${AROW}";"")`);
+  { // (a list cannot tell a hand-entered time from a chip read: only the raw data's device says "Manual")
+    const EVID=`if((${S("MISS")})>0;"missed " & ${S("MISS_TXT")} & "; ";"") & ${S("START_TXT")} & if(len(${S("PACE_TXT")})>0;"pace " & ${S("PACE_TXT")} & "; ";"") & if(len(${S("CUT_TXT")})>0;"cutoff: " & ${S("CUT_TXT")};"") & if([STATUS]=2 AND [FINISHED]=1;"has a finish time; ";"")`;
+    L(POST_F.audit,"DSQ & Anomaly Resolution Log",
+      `DSQ & STATUS LOG — every disqualified / out-of-competition athlete · Reason = the "${reason}" field (fill it when you set the status) · Evidence = what the timing data shows`,
+      [F("STATUS.TEXT","Status",{bold:true,dynFmt:`if([STATUS]=2;"${RED}";if([STATUS]<>0;"${AMB}";""))`}),F("BIB","Bib",{bold:true}),F("FLNAME","Name"),F("CONTEST.NAME","Contest"),sexF(),
+       F(`[${reason}]`,"Reason",{bold:true}),F(`if([STATUS]=2 AND [${reason}]="";"NO REASON RECORDED";"")`,"",{bold:true,color:"#C0392B"}),
+       F(EVID,"Evidence (timing data)",{color:"#4A5563"}),F("Finish.CHIP","Chip time",{align:2}),F("Finish.GUN","Gun time",{align:2})],
+      [lvsOrder("if([STATUS]=2;0;1)"),Object.assign(lvsOrder('if([STATUS]=2;"DISQUALIFIED";[STATUS.TEXT])',0,1),{Grouping:1,FontBold:true}),
+       lvsOrder("CONTEST"),lvsOrder("BIB")],
+      [lvsFlt("CONTEST",">","0"),lvsFlt(`if([STATUS]=2 OR ([STATUS]<>0 AND [STATUS]<>3 AND [STATUS]<>4);1;0)`,"=","1")],
+      `if([STATUS]=2;"${RROW}";"")`);
+  }
   return out;
 }
 function resc_note(bk,c){ return bk&&bk[c.id]&&Object.keys(bk[c.id]).length?" · (n raw) = of those, the mat saw the chip":""; }
@@ -5962,7 +6152,8 @@ function assemblePackInner(zip,opts={}){
       // every list leaves out not-timed contests — except one-row-per-stat lists (their single
       // representative participant row must stay; their stats are counted per timed contest)
       const repRow=(o.Filters||[]).some(f=>/^\[BIB\]=DMin\("\[BIB\]";"\[BIB\]>0"\)$/.test(f.Expression1||""));
-      if(notTimed.length && Array.isArray(o.Fields) && !repRow){
+      const allC=!!o._allContests; delete o._allContests;   // e.g. the organiser's master data export: every registration
+      if(notTimed.length && Array.isArray(o.Fields) && !repRow && !allC){
         o.Filters=o.Filters||[];
         notTimed.forEach(f=>{ if(!o.Filters.some(x=>sameF(x,f))) o.Filters.push({...f}); });
       }
@@ -6004,11 +6195,13 @@ function assemblePackInner(zip,opts={}){
   if(chipField==="ReturnedChip" && !(ses&&ses.customFields.has("returnedchip")) && !afDataForZip.some(f=>/^returnedchip$/i.test(f.Name)))
     afDataForZip=[...afDataForZip,{Group:"Timer",Type:2,Name:"ReturnedChip",Label:"Returned chip",Config:"",Enabled:true,Mandatory:false,Placeholder:"",Default:"",MinLen:0,MaxLen:0}];
   let timerBackup=null;
-  const ops=ck("pkOps");
-  if(ck("pkTimer")||ops){
+  const ops=ck("pkOps"), postEv=ck("pkPost");
+  if(ck("pkTimer")||ops||postEv){
     if(opts.forFile && ses && ck("pkBackup") && ses.resultsHaveLocation) timerBackup=buildBackupPlan(ses);
     udfsForZip=[...udfsForZip.filter(f=>!/^TM_/i.test(f.Name)),...timerUdfs(timerBackup)];   // TM_* are ours: always (re)written
   }
+  if(postEv && timedContests.length && !(ses&&[...ses.customFields].some(n=>/^(status|dsq|dnf)[\s_-]*(reason|note|remark)s?$/i.test(n))) && !afDataForZip.some(f=>f.Name===STATUS_REASON_FIELD))
+    afDataForZip=[...afDataForZip,{Group:"Timer",Type:0,Name:STATUS_REASON_FIELD,Label:"Status reason (DSQ / DNF)",Config:"",Enabled:true,Mandatory:false,Placeholder:"e.g. missed 5 km mat, bib swap, cutoff",Default:"",MinLen:0,MaxLen:0}];
   if(afDataForZip.length){ zip.file("AdditionalFields.lvs",JSON.stringify(afDataForZip,null,2)); count++; }
   if(udfsForZip.length){ zip.file("UserDefinedFields.lvs",JSON.stringify(udfsForZip,null,2)); count++; }
   if(rankingsForZip.length){ zip.file("Rankings.lvs",JSON.stringify(rankingsForZip,null,2)); count++; }
@@ -6132,6 +6325,12 @@ function assemblePackInner(zip,opts={}){
   if(ck("pkTimer")&&!ops){
     buildTimerLists({backup:timerBackup,depth,chipField:chipField}).forEach(o=>{
       zip.folder("00-Timer").file(`${safe(o.ListName.split("|")[1])}.lvs`,J(TF(o))); count++;
+    });
+  }
+  // ---- Post event: 06 executive stats · 07 podiums · 08 web & master data · 09 status audits ----
+  if(postEv){
+    buildPostLists({backup:timerBackup,depth,podium:state.podium,agPodium:ck("pk12")}).forEach(({folder,o})=>{
+      zip.folder(folder).file(`${safe(o.ListName.split("|")[1])}.lvs`,J(TF(o))); count++;
     });
   }
   // ---- Race ops: the 5 folders (01 integrity · 02 crowd · 03 medical · 04 podium sign-off · 05 closure) ----
@@ -7044,7 +7243,7 @@ gotoStep(1);
     state.eventSport=ev;
     state.teamResults=document.querySelector("input[name=ezTeam]:checked")?.value==="yes";
     $e("pkDepth").value=$e("ezDepth").value;
-    ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk12r","pkPodContacts","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkOps","pkBackup"]
+    ["pk01","pk02","pk03","pk04","pk05","pk06","pk06b","pk06c","pk07","pk08","pk09","pk10","pk11","pk12","pk12r","pkPodContacts","pk13","pkFinal","pk14","pkUpload","pk15","pkTraffic","pkDash","pkPD","pkInv","pkLive","pkPresenter","pkOps","pkPost","pkBackup"]
       .forEach(id=>{ const el=$e(id); if(el) el.checked=true; });
     $e("pkChip").checked=document.querySelector("input[name=ezChip]:checked")?.value==="yes";
     $e("pk14").checked=state.teamResults;
