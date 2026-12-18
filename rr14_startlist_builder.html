@@ -5820,6 +5820,80 @@ function postField(re){
 }
 function kitFieldName(){ return postField(/^(kit|bib)[\s_-]*(status|collect(ed|ion)?)$|^(kit|bib)[\s_-]*collected$/i); }
 function statusReasonField(){ return postField(/^(status|dsq|dnf)[\s_-]*(reason|note|remark)s?$/i)||STATUS_REASON_FIELD; }
+/* ============================================================================
+   RACE MONITOR (user 2026-12-18): ONE list for the timing desk during the race, modelled on
+   1.LiveDisplay|00_LiveDisplay_AllCat_ (Contest / Gender / Age group drop-downs) but needing no
+   split selector: every runner's own last point, live position, progress bar, pace so far and
+   overdue alarm. Needs the TM_ user-defined fields (race-ops / post-event / timer packs).
+   ============================================================================ */
+const MON_CONTEST_COL=["#5E35B1","#00897B","#EF6C00","#3949AB","#C2185B","#2E7D32","#6D4C41","#00838F"];
+function buildRaceMonitorLvs(){
+  const cs=timerContests(); if(!cs.length) return null;
+  const X=new Map(cs.map(c=>[c.id,tmx(c,null)])), F=lvsField;
+  const LP="[TM_LastPointNo]", LR="[TM_LastRead]", OV="[TM_OverdueMin]";
+  const NOWS=`int(${TM_NOW})`;
+  // 1 On course · 2 Finished · 3 Not started yet · 4 DNF / DSQ / other status
+  const KEY=`if([STATUS]<>0 AND [STATUS]<>4;4;if([FINISHED]=1;2;if([STATUS]=4 OR ${LP}<0;3;1)))`;
+  const KTXT=`choose(${KEY};"ON COURSE  —  furthest along first";"FINISHED";"NOT STARTED YET / DNS";"DNF · DSQ · OUT OF COMPETITION")`;
+  const RUN=`${KEY}=1`, FIN=`${KEY}=2`;
+  const km=v=>String(Math.round(v/100)/10);
+  const DIST=swC(cs,c=>{ const x=X.get(c.id); return `choose(${LP}+1;${x.sp.map((_,i)=>km(+x.sp[i].dist||0)).join(";")})`; },"0");
+  const LEN=swC(cs,c=>km(X.get(c.id).len),"0");
+  const PCT=`if(${LEN}>0;round(100*${DIST}/${LEN};0);0)`;
+  const BAR=swC(cs,c=>{ const n=X.get(c.id).n; return `choose(${LP}+1;${[...Array(n+1).keys()].map(k=>rrq("●".repeat(k)+"○".repeat(n-k))).join(";")})`; });
+  const START=swC(cs,c=>X.get(c.id).START,"0");
+  const T=`(${LR}-(${START}))`;                                      // time at the last point, from own start
+  const PACE=`if(${DIST}>0 AND ${T}>0;${T}/${DIST};0)`;              // s per km so far
+  const AGO=`round((${NOWS}-${LR})/60;0)`;
+  const PROG_BG=`if(${FIN};"BG(#C8E6C9);C(#1B5E20)";if(${PCT}>=75;"BG(#C5CAE9);C(#1A237E)";if(${PCT}>=50;"BG(#B3E5FC);C(#01579B)";if(${PCT}>=25;"BG(#FFF59D);C(#6D5D00)";"BG(#FFE0B2);C(#8D4A00)"))))`;
+  const CBG=swC(cs,c=>rrq(`BG(${MON_CONTEST_COL[cs.indexOf(c)%MON_CONTEST_COL.length]});C(#FFFFFF);B`),'""');
+  const fast=TM_MIN_PACE.running||150;
+  const medal=e=>`if(${e}=1;"BG(#FFD54F);C(#5D4000);B";if(${e}=2;"BG(#CFD8DC);C(#37474F);B";if(${e}=3;"BG(#FFAB91);C(#5D2A00);B";"")))`;
+  // live place in the contest: finishers keep their official place; a runner on course comes after every
+  // finisher and after everyone further along / through the same point earlier (AUTORANK can't be used in an if)
+  const LIVEPOS=`1+DCount("[CONTEST]=" & [CONTEST] & " AND [FINISHED]=1 AND [STATUS]=0")+DCount("[CONTEST]=" & [CONTEST] & " AND [STATUS]=0 AND [FINISHED]=0 AND ([TM_LastPointNo]>" & ${LP} & " OR ([TM_LastPointNo]=" & ${LP} & " AND [TM_LastRead]<" & ${LR} & "))")`;
+  const fields=[
+    F(`if(${FIN} AND [OverallRank]>0;[OverallRank];if(${RUN};${LIVEPOS};""))`,"Pos",{align:2,bold:true,
+      dynFmt:`if(${FIN};${medal("[OverallRank]")};if(${RUN};"C(#1565C0);B";""))`}),
+    F("BIB","Bib",{align:2,dynFmt:CBG}),
+    F("FLNAME","Name",{bold:true}),
+    F("CONTEST.NAME","Race",{color:"#455A64"}),
+    F('if([SEX]="m";"M";if([SEX]="f";"F";"?"))',"",{align:2,dynFmt:`if([SEX]="m";"BG(#1E88E5);C(#FFFFFF);B";if([SEX]="f";"BG(#D81B60);C(#FFFFFF);B";"BG(#FFB300);B"))`}),
+    F('if([AGEGROUP1.ID]>0;[AGEGROUP1.NAME];"no age group")',"Age group",{dynFmt:'if([AGEGROUP1.ID]=0;"C(#C62828);I";"")'}),
+    F(`if(${FIN} AND [GenderRank]>0;[GenderRank];"")`,"Gender pos",{align:2,dynFmt:medal("[GenderRank]")}),
+    F(`if(${FIN} AND [AgeGroupRank1]>0;[AgeGroupRank1];"")`,"AG pos",{align:2,dynFmt:medal("[AgeGroupRank1]")}),
+    F(`if(${KEY}=4;[STATUS.TEXT];if(${FIN};"FINISHED";if(${KEY}=3;if([STATUS]=4;"DNS";"not started");if(${OV}>=${TM.overdueRed};"OVERDUE";if(${OV}>=${TM.overdueAmber};"LATE";"ON COURSE")))))`,"Status",{align:2,bold:true,
+      dynFmt:`if(${KEY}=4;"BG(#FF7043);C(#FFFFFF);B";if(${FIN};"BG(#43A047);C(#FFFFFF);B";if(${KEY}=3;"C(#9E9E9E);I";if(${OV}>=${TM.overdueRed};"BG(#D32F2F);C(#FFFFFF);B";if(${OV}>=${TM.overdueAmber};"BG(#FFA000);C(#FFFFFF);B";"BG(#1E88E5);C(#FFFFFF);B")))))`}),
+    F(`if(${LP}>=0;[TM_LastSeen];"")`,"Last point",{bold:true,dynFmt:`if(${LP}>=0;${PROG_BG};"")`}),
+    F(`if(${LP}>=0;${BAR};"")`,"Progress",{dynFmt:`if(${LP}>=0;${PROG_BG};"")`}),
+    F(`if(${LP}>=0;${DIST} & " / " & ${LEN} & " km";"")`,"Done",{align:2,color:"#455A64"}),
+    F(`if(${LP}>=0;${tmTOD(LR)};"")`,"Seen at",{align:2}),
+    F(`if(${RUN};${AGO} & " min ago";"")`,"",{align:2,dynFmt:`if(${RUN} AND ${AGO}>=30;"C(#C62828);B";if(${RUN} AND ${AGO}>=15;"C(#EF6C00);B";"C(#78909C)"))`}),
+    F(`if(${FIN};[Finish.CHIP];if(${LP}>0 AND ${T}>0;${tmTOD(T)};""))`,"Time (net)",{align:2,bold:true,dynFmt:`if(${FIN};"C(#1B5E20);B";"")`}),
+    F(`if(${PACE}>0;Format(${PACE};"mm:ss") & " /km";"")`,"Pace so far",{align:2,
+      dynFmt:`if(${PACE}>0 AND ${PACE}<${fast};"BG(#FFCDD2);C(#B71C1C);B";if(${PACE}>0 AND ${PACE}<240;"C(#2E7D32);B";if(${PACE}>540;"C(#EF6C00)";"")))`}),
+    F(`if(${RUN} AND ${OV}>-9999;[TM_NextPoint] & if(${OV}>0;"  +" & ${OV} & " min overdue";"  due in " & (0-${OV}) & " min");"")`,"Next point",
+      {dynFmt:`if(${RUN} AND ${OV}>=${TM.overdueRed};"BG(#FFCDD2);C(#B71C1C);B";if(${RUN} AND ${OV}>=${TM.overdueAmber};"BG(#FFE0B2);C(#E65100);B";if(${RUN};"C(#2E7D32)";"")))`})];
+  const hdr=(o,bg,fg,size)=>Object.assign(o,{BackgroundColor:bg,Color:fg,FontSize:size,FontBold:true});
+  const orders=[
+    lvsOrder("CONTEST"),
+    hdr(Object.assign(lvsOrder("CONTEST.NAME",0,1),{Grouping:2,GroupFilterDefault:0,GroupFilterLabel:"Contest"}),"#1A237E","#FFFFFF",13),
+    lvsOrder(KEY),
+    hdr(Object.assign(lvsOrder(KTXT,0,1),{Grouping:1}),"#37474F","#FFFFFF",11),
+    Object.assign(lvsOrder(`if(${RUN};${LP};0)`),{Descending:true}),
+    lvsOrder(`if(${FIN};if([OverallRank]>0;[OverallRank];99999);if(${RUN};${LR};0))`),   // on course: order on the road
+    lvsOrder("BIB"),
+    // drop-downs last, so "show all" keeps the live order (they would sort by gender / age group first)
+    MON_FILTER("MaleFemale","Gender"),
+    MON_FILTER('if([AGEGROUP1.ID]>0;[AGEGROUP1.NAME];"no age group")',"Age group")];
+  const o=listShell("03-Monitoring|00 Race Monitor (All Contests)",
+    "RACE MONITOR — every runner, live: position · status · last point · progress · pace · overdue alarm  |  pick Contest / Gender / Age group above",
+    fields,orders,[lvsFlt("CONTEST","IN",cs.map(c=>c.id).join(","))],0,9,
+    `if(${RUN} AND ${OV}>=${TM.overdueRed};"BG(#FFEBEE)";if(${FIN} AND [OverallRank]>=1 AND [OverallRank]<=3;"BG(#FFFDE7)";if(${KEY}=3;"C(#9E9E9E)";if(${KEY}=4;"BG(#FBE9E7);C(#BF360C);I";""))))`);
+  o.PageFormat=1; o.EveryOtherLineGray=false; o.HeadLine2Color="#1A237E"; o.HeadLine2FontBold=true;
+  o.Remarks=`Generated by ${LVS_APP} — race monitor (needs the TM_ fields)`;
+  return o;
+}
 function buildPostLists(opts){
   const cs=timerContests(); if(!cs.length) return [];
   const X=new Map(cs.map(c=>[c.id,tmx(c,opts.backup?opts.backup.map:null)]));
@@ -6327,6 +6401,8 @@ function assemblePackInner(zip,opts={}){
       zip.folder("00-Timer").file(`${safe(o.ListName.split("|")[1])}.lvs`,J(TF(o))); count++;
     });
   }
+  // ---- Race Monitor: one all-contest live list (uses the TM_ fields written above) ----
+  if(ck("pkTimer")||ops||postEv){ const rm=buildRaceMonitorLvs(); if(rm){ zip.folder("03-Monitoring").file("00_Race_Monitor.lvs",J(TF(rm))); count++; } }
   // ---- Post event: 06 executive stats · 07 podiums · 08 web & master data · 09 status audits ----
   if(postEv){
     buildPostLists({backup:timerBackup,depth,podium:state.podium,agPodium:ck("pk12")}).forEach(({folder,o})=>{
